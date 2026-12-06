@@ -270,3 +270,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 dialog#sheet { overscroll-behavior: contain; }
 dialog#sheet.frozen { overflow: hidden; touch-action: none; }
 html.typing, html.typing body { overflow: hidden; overscroll-behavior: none; }
+
+/* spending month view: each day's amount */
+.mc em.mamt { font-size: 10px; font-weight: 600; color: var(--fg); position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; }
+.mc.s3 em.mamt, .mc.s4 em.mamt { color: #fff; }
+.mc.s3 span, .mc.s4 span { color: rgba(255,255,255,.85); }

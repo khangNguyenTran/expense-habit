@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.14";
+const VERSION = "0.3.15";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -13,8 +13,8 @@ const S = {
   habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(),
   hist: null, lock: null, lockedAt: null, hiddenAt: null,
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
-  habitView: { name: "main" }, cal: { habits: "grid", mood: "grid" },
-  calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()) },
+  habitView: { name: "main" }, cal: { habits: "grid", mood: "grid", money: "grid" },
+  calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()), money: Money.monthOf(Money.localDate()) },
   lastMood: null, daySheet: null, fold: {}, back: [],
   draft: { catId: null }, deviceId: null, lastBackup: null, persisted: null, day: Money.localDate(),
 };
@@ -870,19 +870,21 @@ function openTagsSheet() {
 }
 
 // ---------- spending grid (Money tab) ----------
+// Grid (last 12 months) or Month (the month shown at the top of the Money tab, with each day's amount).
 function spendingGrid() {
   const t = today(), from = Money.addDays(Habits.weekStart(t), -7 * (GRID_WEEKS - 1));
-  const daily = new Map();
-  for (const e of liveEntries()) {
-    if (e.kind !== "expense" || e.date < from || e.date > t) continue;
-    daily.set(e.date, (daily.get(e.date) || 0) + Money.entryValue(e, cur(), S.settings.rate));
-  }
-  if (!daily.size) return "";
-  const vals = [...daily.values()].sort((a, b) => a - b);
-  const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
+  const daily = dailySpent();
+  // Shades come from your own spending days of the last 12 months, in quarters.
+  const vals = [...daily].filter(([d]) => d >= from && d <= t).map(([, v]) => v).sort((a, b) => a - b);
+  if (!vals.length && !daily.size) return "";
+  const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] ?? Infinity;
   const [a, b, c] = [q(0.25), q(0.5), q(0.75)];
   const cell = (d) => { const v = daily.get(d); return !v ? "l0" : v <= a ? "s1" : v <= b ? "s2" : v <= c ? "s3" : "s4"; };
-  return `<h2>Spending · last 12 months</h2><section class="card">${grid(cell, "money")}${legend(["l0", "s1", "s2", "s3", "s4"])}</section>`;
+  S.calMonth.money = S.month; // the month view follows the Money tab's month
+  return `<h2>Spending</h2>${calSwitch("money")}<section class="card">${S.cal.money === "grid"
+    ? `<h2>Last 12 months</h2>${grid(cell, "money")}`
+    : monthCal("money", (d) => { const v = daily.get(d); return { cls: cell(d), inner: v ? `<em class="mamt">${short(v)}</em>` : "" }; })}
+    ${legend(["l0", "s1", "s2", "s3", "s4"])}</section>`;
 }
 
 // ---------- Settings ----------
@@ -1520,7 +1522,10 @@ async function onAction(el) {
     case "restore": $("#restore-file").click(); break;
     case "close": $("#sheet").close(); break;
     case "calview": S.cal[el.dataset.tab] = el.dataset.v; render(); break;
-    case "calmonth": S.calMonth[el.dataset.tab] = Money.addMonths(S.calMonth[el.dataset.tab], Number(el.dataset.d)); render(); break;
+    case "calmonth":
+      S.calMonth[el.dataset.tab] = Money.addMonths(S.calMonth[el.dataset.tab], Number(el.dataset.d));
+      if (el.dataset.tab === "money") S.month = S.calMonth.money; // keeps the whole Money tab on the same month
+      render(); break;
     case "day": openDaySheet(el.dataset.date, el.dataset.scope || "all"); break;
     case "habit-tap": await habitTap(S.habits.get(id), el.dataset.date); render(); break;
     case "habit-open": $("#sheet").close(); go({ tab: "habits", habitView: { name: "detail", id } }); break;
@@ -1696,7 +1701,7 @@ document.addEventListener("visibilitychange", async () => {
   await applyRepeats();
   if (S.day !== today()) {
     S.day = today(); S.month = Money.monthOf(S.day);
-    S.calMonth = { habits: S.month, mood: S.month }; S.lastMood = null;
+    S.calMonth = { habits: S.month, mood: S.month, money: S.month }; S.lastMood = null;
   }
   if (!$("#sheet").open && document.activeElement?.id !== "qe-text") render();
 });

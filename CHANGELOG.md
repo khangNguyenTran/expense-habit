@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15 — 2026-12-06
+- **The spending map has a Month view too** (Grid | Month, like Habits and Mood).
+  - Each day shows what you spent ("187k"), shaded by how much.
+  - It follows the month shown at the top of the Money tab, and ‹ › in the calendar moves the whole tab.
+  - Tapping a day shows only that day's money.
+
 ## 0.3.14 — 2026-12-06
 - **No scrolling while you type an amount.** This covers the quick-entry box, Amount, Balance, Monthly income, spending limits and the exchange rate. The screen (or the edit window) stays put until you leave the box or close the keyboard. The category chips can still be swiped sideways.
 - **More space at the bottom of every tab**, so the last card clears the tab bar and any message. Edit windows also get more space at the bottom.
