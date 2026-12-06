@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1 — 2026-12-07
+- **Mood map key spaced out:** each colour square sits next to its face, with even space between the five pairs and larger faces.
+
 ## 0.4.0 — 2026-12-06 (daily & weekly limits, round charts)
 - **Daily and weekly spending limits** (Settings → Daily & weekly limits, or tap the rings on Budgets).
   - **Automatic** (default): the month's budget, minus left-out categories, ÷ days in the month = the daily limit, and × 7 = the weekly limit. It follows any budget change.

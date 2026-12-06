@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -833,7 +833,7 @@ function renderMood() {
     ${calSwitch("mood")}
     <section class="card">${S.cal.mood === "grid"
       ? `<h2>Last 12 months</h2>${grid((d) => (avgs.has(d) ? "m" + lv(d) : "off"), "mood")}
-         <div class="legend-row small muted">${Mood.FACES.map((f, i) => `<i class="m${i + 1}"></i><span>${f}</span>`).join("")}</div>`
+         <div class="legend-row moodkey small muted">${Mood.FACES.map((f, i) => `<span class="pair"><i class="m${i + 1}"></i>${f}</span>`).join("")}</div>`
       : monthCal("mood", (d) => (avgs.has(d) ? { cls: "m" + lv(d), inner: `<em>${Mood.FACES[lv(d) - 1]}</em>` } : {}))}</section>
     ${insightsCard(ins)}`;
 }
