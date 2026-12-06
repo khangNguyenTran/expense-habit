@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — 2026-12-06 (daily & weekly limits, round charts)
+- **Daily and weekly spending limits** (Settings → Daily & weekly limits, or tap the rings on Budgets).
+  - **Automatic** (default): the month's budget, minus left-out categories, ÷ days in the month = the daily limit, and × 7 = the weekly limit. It follows any budget change.
+  - **Fixed:** type your own; if you set only one, the other is worked out.
+  - **Left out:** Travel and Gifts by default, since big one-offs shouldn't wreck a daily limit. You can change the list.
+  - Weeks run Monday–Sunday.
+- **Today card:** "Today 150k / 335k" and "This week 1.1tr / 2.35tr", with bars.
+- **Save message** warns from 80 % of the daily or weekly limit ("Today: 350k of 335k").
+- **Spending map:** days over the daily limit get a red outline, in both Grid and Month.
+- **Round charts on Budgets:**
+  - three rings at the top for **Today / This week / This month**;
+  - **Each category: Day | Week | Month**. Month keeps the bars; Day and Week show a ring per category against its share of the monthly budget (÷ days, × 7). One-off categories point to Month.
+- **Tests:** 89 Node (6 new for limits and per-period category budgets) and 11 Python.
+
 ## 0.3.15 — 2026-12-06
 - **The spending map has a Month view too** (Grid | Month, like Habits and Mood).
   - Each day shows what you spent ("187k"), shaded by how much.

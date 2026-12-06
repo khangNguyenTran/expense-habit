@@ -135,7 +135,14 @@ Research shows that people open a budget app to answer one question: **"How much
 - **The same feature works for regular expenses** like rent, phone and Netflix. Set them to repeat the same way, so the budget counts them without you typing them each month.
 - **No duplicates:** each automatic entry gets a fixed id made of the repeat and the month (e.g. `rep-salary-2026-12`), not a random one. If a restore or a second device adds the same month again, it merges into the existing entry instead of doubling it. If you deleted that month's entry, it stays deleted.
 
-### 2.4 Budgets (all in M1)
+#### 2.3b Daily & weekly limits (added 0.4.0)
+- **Modes:** Automatic (monthly budget minus left-out categories ÷ days in the month, × 7 for a week) or Fixed (your own numbers; one fills the other).
+- **Left out by default:** Travel and Gifts (editable).
+- **Weeks:** Monday–Sunday.
+- **Shown on:** the Today card (bars), the save message (from 80 %), the spending map (red outline when over), and the Budgets rings (Today / This week / This month).
+- **Per category:** Day | Week | Month view on Budgets: a ring per category against its share of the monthly budget.
+
+## 2.4 Budgets (all in M1)
 
 - **A monthly budget per category plus an optional overall budget.** It repeats every month. A change applies from this month on; past months keep their old budget.
 - **Warnings:** the bar turns amber at 80 % and red at 100 %, and the save message says so ("Food: 92 % of budget").

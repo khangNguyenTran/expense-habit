@@ -32,6 +32,15 @@
 
   const live = (list) => list.filter((r) => !r.deleted);
 
+  // Weeks run Monday to Sunday.
+  function weekMonday(date) {
+    const [y, m, d] = date.split("-").map(Number);
+    const w = new Date(y, m - 1, d).getDay();
+    return addDays(date, 1 - (w === 0 ? 7 : w));
+  }
+  // Big one-off categories that daily and weekly limits leave out unless you change it.
+  const DEFAULT_EXCLUDE = ["travel", "gifts"];
+
   // The budget record in force for a category in a month: the newest one starting on or before it.
   function budgetFor(budgets, categoryId, month) {
     let best = null;
@@ -166,7 +175,64 @@
       .filter((e) => e.date === date && e.kind === "expense")
       .reduce((s, e) => s + entryValue(e, cur, rate), 0);
 
-    return { totals, available, categoryRows, summary, monthCard, spentOn };
+    // ---- daily / weekly / monthly limits ----
+    // settings.limits = { mode: "auto" | "fixed", day, week, currency, exclude: [categoryId] }
+    // Auto: the month's budget (minus left-out categories) ÷ days in the month, × 7 for a week.
+    // Fixed: your own numbers; if only one is set, the other is worked out (day × 7 = week).
+    const L = ctx.settings.limits || {};
+    const exclude = new Set(L.exclude ?? DEFAULT_EXCLUDE);
+    const counts = (catId) => !exclude.has(catId);
+    const expenses = live(ctx.entries).filter((e) => e.kind === "expense");
+    function spentBetween(from, to, keep = () => true) {
+      let s = 0;
+      for (const e of expenses) if (e.date >= from && e.date <= to && keep(e.categoryId)) s += entryValue(e, cur, rate);
+      return s;
+    }
+    function monthLimit(month) {
+      const ids = live(ctx.categories).filter((c) => c.group !== "income").map((c) => c.id);
+      const sum = (keep) => ids.filter(keep).reduce((s, id) => s + baseBudget(id, month), 0);
+      const overall = baseBudget("__all", month);
+      if (overall > 0) return Math.max(0, overall - sum((id) => !counts(id)));
+      const own = sum(counts);
+      return own > 0 ? own : null;
+    }
+    const fixed = (v) => (v ? convert(v, L.currency || cur, cur, rate) : null);
+    function dayLimit(month) {
+      if (L.mode === "fixed") return fixed(L.day) ?? (fixed(L.week) ? fixed(L.week) / 7 : null);
+      const m = monthLimit(month);
+      return m ? m / daysInMonth(month) : null;
+    }
+    function weekLimit(today) {
+      if (L.mode === "fixed") return fixed(L.week) ?? (fixed(L.day) ? fixed(L.day) * 7 : null);
+      const d = dayLimit(monthOf(today));
+      return d ? d * 7 : null;
+    }
+    function limits(today) {
+      const month = monthOf(today), mon = weekMonday(today), last = month + "-" + pad(daysInMonth(month));
+      return {
+        auto: L.mode !== "fixed", exclude: [...exclude],
+        day: { limit: dayLimit(month), spent: spentBetween(today, today, counts) },
+        week: { limit: weekLimit(today), spent: spentBetween(mon, addDays(mon, 6), counts), from: mon },
+        month: { limit: monthLimit(month), spent: spentBetween(month + "-01", last, counts) },
+      };
+    }
+    const countedOn = (date) => spentBetween(date, date, counts);
+
+    // Each category over a day, week or month: its budget share and what was spent.
+    // A day's share is the monthly budget ÷ days in the month; a week's is that × 7.
+    function categoryPeriod(period, today, month = monthOf(today)) {
+      const dim = daysInMonth(month), mon = weekMonday(today);
+      const [from, to, share] = period === "day" ? [today, today, 1 / dim]
+        : period === "week" ? [mon, addDays(mon, 6), 7 / dim] : [month + "-01", month + "-" + pad(dim), 1];
+      return categoryRows(month).map((r) => ({
+        cat: r.cat,
+        budget: period === "month" ? (r.budgeted ? r.available : 0) : r.base * share,
+        spent: spentBetween(from, to, (id) => id === r.cat.id),
+      }));
+    }
+
+    return { totals, available, categoryRows, summary, monthCard, spentOn,
+      limits, dayLimit, countedOn, categoryPeriod, spentBetween };
   }
 
   // Entries that repeating rules owe up to `today`. Each gets a fixed id per month,
@@ -236,7 +302,7 @@
   }
 
   const api = { localDate, addDays, monthOf, addMonths, daysInMonth, convert, entryValue,
-    budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory };
+    budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory, weekMonday, DEFAULT_EXCLUDE };
   if (typeof module !== "undefined") module.exports = api;
   else root.Money = api;
 })(this);

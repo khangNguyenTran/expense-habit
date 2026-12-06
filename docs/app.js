@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.15";
+const VERSION = "0.4.0";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -15,7 +15,7 @@ const S = {
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid", money: "grid" },
   calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()), money: Money.monthOf(Money.localDate()) },
-  lastMood: null, daySheet: null, fold: {}, back: [],
+  lastMood: null, daySheet: null, fold: {}, back: [], budgetPeriod: "month",
   draft: { catId: null }, deviceId: null, lastBackup: null, persisted: null, day: Money.localDate(),
 };
 
@@ -249,7 +249,7 @@ function afterSave(e) {
     msg += ` · repeat every month on the ${ordinal(Number(e.date.slice(8)))}?`;
     acts.push({ label: "Repeat", fn: () => makeRepeat(e) });
   } else {
-    const w = budgetWarning(e);
+    const w = [budgetWarning(e), limitWarning(e)].filter(Boolean).join(" · ");
     if (w) msg += " · " + w;
   }
   toast(msg, acts);
@@ -260,6 +260,17 @@ function budgetWarning(e) {
   const r = calc().categoryRows(Money.monthOf(e.date)).find((x) => x.cat.id === e.categoryId);
   if (!r || !r.budgeted || r.pct < 0.8) return "";
   return `${r.cat.name}: ${r.pct === Infinity ? "over" : Math.round(r.pct * 100) + " % of"} budget`;
+}
+
+// "Today: 230k of 200k" once a counted expense takes today or this week past 80 % of its limit.
+function limitWarning(e) {
+  if (e.date !== today() || (S.settings.limits?.exclude ?? Money.DEFAULT_EXCLUDE).includes(e.categoryId)) return "";
+  const L = calc().limits(today()), out = [];
+  for (const [k, name] of [["day", "Today"], ["week", "This week"]]) {
+    const { limit, spent } = L[k];
+    if (limit && spent >= limit * 0.8) out.push(`${name}: ${short(spent)} of ${short(limit)}`);
+  }
+  return out.join(" · ");
 }
 
 // ---------- repeating entries ----------
@@ -378,7 +389,7 @@ function renderToday() {
     .filter(([, d]) => d).sort((a, b) => a[1].localeCompare(b[1]))[0];
   return `${backupBanner()}<h1>Today <span class="muted small">${dayLabel(t, true)}</span></h1>
     <section class="card"><h2 class="tap" data-action="tab" data-tab="money">💰 Money ›</h2>
-      <div class="row"><span>Spent today</span><b class="amt">${fmt(c.spentOn(t))}</b></div>${money}</section>
+      ${limitRows(c.limits(t), c.spentOn(t))}${money}</section>
     ${quickEntry()}
     ${todays.length ? `<ul class="list">${todays.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).map(entryRow).join("")}</ul>` : ""}
     <h2 class="tap" data-action="tab" data-tab="habits">✅ Habits${due.length ? ` · ${done} of ${due.length} done` : ""} ›</h2>
@@ -476,11 +487,15 @@ function renderBudgets() {
       <span class="amt small">${r.budgeted ? `${short(r.spent)} / ${short(r.available)}` : short(r.spent)}</span></div>${detail}</div></li>`;
   }).join("");
   return `${backButton()}<h1>Budgets</h1>
+    ${limitsCard()}
     <p class="muted small" style="margin:-6px 0 12px">${monthLabel(m)} · a change applies from this month on · 🔁 = rolls over</p>
     <ul class="list"><li class="tap" data-action="edit-budget" data-id="__all"><span class="em">🎯</span>
       <div class="mid"><div>Overall budget</div><div class="small muted">${overall ? fmt(overall.amount, overall.currency) : "Not set: uses the sum of category budgets"}</div></div>
       <span class="chev">›</span></li></ul>
-    <ul class="list">${rows}</ul>
+    <h2>Each category</h2>
+    <div class="seg" style="margin:0 0 10px">${["day", "week", "month"].map((v) =>
+      `<button data-action="budget-period" data-v="${v}" class="${S.budgetPeriod === v ? "on" : ""}">${{ day: "Day", week: "Week", month: "Month" }[v]}</button>`).join("")}</div>
+    ${S.budgetPeriod === "month" ? `<ul class="list">${rows}</ul>` : categoryRings(S.budgetPeriod)}
     <button class="btn plain" data-action="suggest" style="width:100%">Suggest budgets with 50/30/20</button>`;
 }
 
@@ -879,12 +894,15 @@ function spendingGrid() {
   if (!vals.length && !daily.size) return "";
   const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] ?? Infinity;
   const [a, b, c] = [q(0.25), q(0.5), q(0.75)];
-  const cell = (d) => { const v = daily.get(d); return !v ? "l0" : v <= a ? "s1" : v <= b ? "s2" : v <= c ? "s3" : "s4"; };
+  const k = calc();
+  const over = (d) => { const lim = k.dayLimit(Money.monthOf(d)); return lim && k.countedOn(d) > lim; };
+  const shade = (d) => { const v = daily.get(d); return !v ? "l0" : v <= a ? "s1" : v <= b ? "s2" : v <= c ? "s3" : "s4"; };
+  const cell = (d) => shade(d) + (over(d) ? " over" : "");
   S.calMonth.money = S.month; // the month view follows the Money tab's month
   return `<h2>Spending</h2>${calSwitch("money")}<section class="card">${S.cal.money === "grid"
     ? `<h2>Last 12 months</h2>${grid(cell, "money")}`
     : monthCal("money", (d) => { const v = daily.get(d); return { cls: cell(d), inner: v ? `<em class="mamt">${short(v)}</em>` : "" }; })}
-    ${legend(["l0", "s1", "s2", "s3", "s4"])}</section>`;
+    ${legend(["l0", "s1", "s2", "s3", "s4"])}${k.dayLimit(S.month) ? `<div class="small muted" style="margin-top:6px"><i class="overkey"></i> over the daily limit</div>` : ""}</section>`;
 }
 
 // ---------- Settings ----------
@@ -900,6 +918,8 @@ function renderSettings() {
       <p class="small muted">Each entry keeps the rate from the day it was saved.</p></section>
     <h2>Money</h2><ul class="list">
       <li class="tap" data-action="goto-budgets"><span class="em">🎯</span><div class="mid">Budgets</div><span class="chev">›</span></li>
+      <li class="tap" data-action="edit-limits"><span class="em">⏱️</span><div class="mid"><div>Daily &amp; weekly limits</div>
+        <div class="small muted">${limitsSummary()}</div></div><span class="chev">›</span></li>
       <li class="tap" data-action="edit-targets"><span class="em">📊</span><div class="mid"><div>50/30/20 targets</div>
         <div class="small muted">Needs ${tg.need} % · Wants ${tg.want} % · Saved ${tg.save} %</div></div><span class="chev">›</span></li></ul>
     <details class="fold" data-fold="cats" ${S.fold.cats ? "open" : ""}><summary>Categories <span class="muted small">${cats().length}</span></summary>
@@ -1463,6 +1483,85 @@ function setEmoji(e) {
   f.querySelector(".emoji-btn").textContent = e;
 }
 
+// ---------- daily / weekly limits and round charts ----------
+// A round progress chart: green under 80 %, amber from 80 %, red over 100 %.
+function ring(pct, size = 64, stroke = 7) {
+  const r = (size - stroke) / 2, C = 2 * Math.PI * r, p = Math.min(1, Math.max(0, pct || 0));
+  const cls = pct >= 1 ? "bad" : pct >= 0.8 ? "warn" : "good";
+  return `<svg class="ring ${cls}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle class="rt" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/>
+    <circle class="rv" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" stroke-dasharray="${p * C} ${C}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+    <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle">${pct > 9.99 ? "999+%" : Math.round((pct || 0) * 100) + "%"}</text></svg>`;
+}
+const limitsSettings = () => S.settings.limits || { mode: "auto" };
+function limitsSummary() {
+  const L = calc().limits(today()), set = limitsSettings();
+  if (!L.day.limit) return set.mode === "fixed" ? "Fixed: not set yet" : "Automatic: set a monthly budget first";
+  return `${set.mode === "fixed" ? "Fixed" : "Automatic"}: ${short(L.day.limit)} a day · ${short(L.week.limit)} a week`;
+}
+// Today card: today and this week against their limits (bars), or just today's spending.
+function limitRows(L, spentToday) {
+  if (!L.day.limit) return `<div class="row"><span>Spent today</span><b class="amt">${fmt(spentToday)}</b></div>`;
+  const row = (label, x) => `<div class="row"><span>${label}</span><b class="amt ${x.spent > x.limit ? "neg" : ""}">${short(x.spent)} <span class="muted">/ ${short(x.limit)}</span></b></div>${bar(x.spent / x.limit)}`;
+  return row("Today", L.day) + row("This week", L.week);
+}
+// Budgets screen: three rings for today, this week and this month.
+function limitsCard() {
+  const L = calc().limits(today()), set = limitsSettings();
+  if (!L.day.limit && !L.month.limit) return `<section class="card tap" data-action="edit-limits"><div class="row"><span>⏱️ Daily &amp; weekly limits</span><span class="chev">›</span></div>
+    <div class="small muted">${set.mode === "fixed" ? "Set your own numbers." : "Set a monthly budget below and the limits fill in automatically."}</div></section>`;
+  const cell = (label, x) => `<div class="ringcell">${x.limit ? ring(x.spent / x.limit) : ring(0)}<b>${label}</b>
+    <span class="small">${short(x.spent)}${x.limit ? ` / ${short(x.limit)}` : ""}</span></div>`;
+  const left = (L.exclude || []).map((id) => cat(id).name).join(", ");
+  return `<section class="card tap" data-action="edit-limits"><div class="rings">${cell("Today", L.day)}${cell("This week", L.week)}${cell("This month", L.month)}</div>
+    <div class="small muted" style="margin-top:8px">${set.mode === "fixed" ? "Your own limits" : "Automatic from the monthly budget"}${left ? ` · not counting ${esc(left)}` : ""} ›</div></section>`;
+}
+// Budgets screen, Day or Week: a ring per category with its share of the monthly budget.
+function categoryRings(period) {
+  const rows = calc().categoryPeriod(period, today(), Money.monthOf(today()));
+  const label = period === "day" ? "today" : "this week";
+  // Big one-offs (left out of the limits) only make sense per month.
+  const oneOff = new Set(limitsSettings().exclude ?? Money.DEFAULT_EXCLUDE);
+  return `<p class="muted small" style="margin:-4px 4px 8px">Spent ${label} vs each category's share of its monthly budget
+    (÷ days in the month${period === "week" ? ", × 7" : ""}).</p><div class="catrings">${rows.map((r) =>
+    `<div class="catring tap" data-action="edit-budget" data-id="${r.cat.id}">${r.budget && !oneOff.has(r.cat.id) ? ring(r.spent / r.budget, 56, 6) : `<div class="noring">–</div>`}
+      <b>${esc(r.cat.emoji)} ${esc(r.cat.name)}</b><span class="small muted">${short(r.spent)}${oneOff.has(r.cat.id) ? " · one-off: see Month"
+        : r.budget ? ` / ${short(r.budget)}` : " · no budget"}</span></div>`).join("")}</div>`;
+}
+function openLimitsSheet() {
+  const set = limitsSettings(), L = calc().limits(today());
+  const ex = new Set(set.exclude ?? Money.DEFAULT_EXCLUDE);
+  const val = (v) => (v ? plainAmount(Money.convert(v, set.currency || cur(), cur(), S.settings.rate), cur()) : "");
+  sheet(`<h3>Daily &amp; weekly limits</h3>
+    <div class="seg" style="margin:0 0 12px">
+      <label class="segopt"><input type="radio" name="mode" value="auto" ${set.mode !== "fixed" ? "checked" : ""} hidden><span>Automatic</span></label>
+      <label class="segopt"><input type="radio" name="mode" value="fixed" ${set.mode === "fixed" ? "checked" : ""} hidden><span>Fixed</span></label></div>
+    <div data-show="auto"><p class="small">From your monthly budget: <b>${L.month.limit ? short(L.month.limit) : "no budget yet"}</b>
+      ÷ days in the month = <b>${L.day.limit && set.mode !== "fixed" ? short(L.day.limit) : "…"}</b> a day, × 7 = <b>${L.week.limit && set.mode !== "fixed" ? short(L.week.limit) : "…"}</b> a week.
+      It follows any change to your budgets.</p></div>
+    <div data-show="fixed">
+      <label class="field"><span>Daily limit in ${sym()}</span><input name="day" value="${val(set.day)}" placeholder="e.g. 200k" autocapitalize="off"></label>
+      <label class="field"><span>Weekly limit in ${sym()}</span><input name="week" value="${val(set.week)}" placeholder="e.g. 1.2tr (empty = daily × 7)" autocapitalize="off"></label></div>
+    <div class="small muted" style="margin:4px 0">Don't count these (big one-offs):</div>
+    <div class="chips wrap" style="margin-bottom:12px">${cats((c) => c.group !== "income" && !c.hidden).map((c) =>
+      `<label class="chip"><input type="checkbox" name="exclude" value="${c.id}" ${ex.has(c.id) ? "checked" : ""} hidden><span>${esc(c.emoji + " " + c.name)}</span></label>`).join("")}</div>
+    ${actions()}`,
+  async (fd) => {
+    const mode = fd.get("mode");
+    const read = (k) => { const raw = String(fd.get(k) || "").trim(); return raw ? readAmount(raw, cur()) : null; };
+    const day = mode === "fixed" ? read("day") : set.day ?? null, week = mode === "fixed" ? read("week") : set.week ?? null;
+    if (mode === "fixed" && !day && !week) throw new Error("Enter a daily or a weekly limit");
+    await saveSettings({ limits: { mode, day, week, currency: cur(), exclude: fd.getAll("exclude") } });
+  });
+  const f = $("#sheet form");
+  const sync = () => {
+    const mode = f.querySelector("[name=mode]:checked").value;
+    f.querySelectorAll("[data-show]").forEach((el) => { el.hidden = el.dataset.show !== mode; });
+  };
+  f.querySelectorAll("[name=mode]").forEach((r) => { r.onchange = sync; });
+  sync();
+}
+
 // ---------- events ----------
 async function onAction(el) {
   const a = el.dataset.action, id = el.dataset.id;
@@ -1512,6 +1611,8 @@ async function onAction(el) {
       await save("budgets", [{ id: id + "@" + S.month, categoryId: id, from: S.month, amount: 0, currency: cur() }]);
       $("#sheet").close(); render(); break;
     case "suggest": openSuggestSheet(); break;
+    case "budget-period": S.budgetPeriod = el.dataset.v; render(); break;
+    case "edit-limits": openLimitsSheet(); break;
     case "edit-targets": openTargetsSheet(); break;
     case "edit-cat": openCatSheet(id); break;
     case "edit-repeat": openRepeatSheet(id); break;
