@@ -23,6 +23,7 @@ test("newer wins, older is ignored, unknown is added", () => {
 
 test("rejects files that are not our backups", () => {
   assert.throws(() => M.checkBackup({ app: "other", entries: [] }));
-  assert.throws(() => M.checkBackup({ app: "expense-habit", schema: 99, entries: [] }));
+  assert.throws(() => M.checkBackup({ app: "khangjournal", schema: 99, entries: [] }));
+  assert.strictEqual(M.checkBackup({ app: "expense-habit", schema: 1, entries: [] }).length, 0); // pre-rename backup
   assert.strictEqual(M.checkBackup(M.makeBackup([], "dev", "now")).length, 0);
 });

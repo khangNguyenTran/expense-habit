@@ -41,6 +41,18 @@ class MergeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ib.load_backup(p)
 
+    def test_accepts_pre_rename_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "old.json"
+            p.write_text(json.dumps({"app": "expense-habit", "schema": 1, "entries": []}), encoding="utf-8")
+            self.assertEqual(ib.load_backup(p), [])
+
+    def test_finds_only_json_in_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "KhangJournal-backup-1.json").write_text("{}", encoding="utf-8")
+            (Path(d) / "notes.txt").write_text("", encoding="utf-8")
+            self.assertEqual([p.name for p in ib.find_backups(d)], ["KhangJournal-backup-1.json"])
+
 
 if __name__ == "__main__":
     unittest.main()

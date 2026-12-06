@@ -2,7 +2,8 @@
 // The PC importer (pc/import_backup.py) follows the same rule:
 // match by id, the newer updated_at wins, deleted entries stay as tombstones.
 (function (root) {
-  const APP = "expense-habit";
+  const APP = "khangjournal";
+  const OLD_APPS = ["expense-habit"]; // backups made before the rename still restore
   const SCHEMA = 1;
 
   function makeBackup(entries, deviceId, now) {
@@ -10,7 +11,7 @@
   }
 
   function checkBackup(data) {
-    if (!data || data.app !== APP) throw new Error("Not an Expense & Habit backup");
+    if (!data || (data.app !== APP && !OLD_APPS.includes(data.app))) throw new Error("Not a KhangJournal backup");
     if (data.schema > SCHEMA) throw new Error("Backup is from a newer app version");
     if (!Array.isArray(data.entries)) throw new Error("Backup has no entries");
     return data.entries;

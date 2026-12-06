@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3 — 2026-12-06
+- Renamed the app to **KhangJournal** (home-screen name, title, backup files `KhangJournal-backup-….json`). Backups made before the rename still import.
+- PC import with no file given imports every backup in `iCloudDrive\KhangJournal`.
+- Plan: added a Mood tab (M3); the PC exe moves to M4.
+
 ## 0.0.2 — 2026-12-06
 - Amount box opens the normal keyboard (the iPhone number pad has no letters), so `45k`, `1tr`, `1tr2`, `1.5tr`, `2m` work. `k`/`tr`/`m` always mean VND and switch the currency to ₫.
 - An app update now reloads itself once instead of needing a second launch.

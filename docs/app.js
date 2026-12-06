@@ -1,12 +1,12 @@
 // M0 spike: prove install, offline use, storage that survives, and backup to the PC.
-const VERSION = "0.0.2";
+const VERSION = "0.0.3";
 const $ = (id) => document.getElementById(id);
 
 // ---------- IndexedDB ----------
 let dbp;
 function db() {
   dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("expense-habit", 1);
+    const req = indexedDB.open("expense-habit", 1); // old name kept on purpose: renaming it would lose data
     req.onupgradeneeded = () => {
       req.result.createObjectStore("entries", { keyPath: "id" });
       req.result.createObjectStore("meta");
@@ -124,7 +124,7 @@ $("backup").onclick = async () => {
   const deviceId = await getMeta("device_id");
   const now = new Date().toISOString();
   const data = Merge.makeBackup(await allEntries(), deviceId, now);
-  const name = "expense-habit-backup-" + now.slice(0, 19).replace(/[:T]/g, "-") + ".json";
+  const name = "KhangJournal-backup-" + now.slice(0, 19).replace(/[:T]/g, "-") + ".json";
   const file = new File([JSON.stringify(data, null, 1)], name, { type: "application/json" });
   try {
     if (navigator.canShare?.({ files: [file] })) {

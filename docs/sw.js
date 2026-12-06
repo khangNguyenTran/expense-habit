@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE whenever any file below changes, so phones pick up the new version.
-const CACHE = "eh-0.0.2";
+const CACHE = "kj-0.0.3";
 const FILES = [
   "./", "index.html", "app.css", "app.js", "merge.js", "parse.js", "manifest.webmanifest",
   "apple-touch-icon.png", "icon-192.png", "icon-512.png",

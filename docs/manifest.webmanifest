@@ -1,6 +1,6 @@
 {
-  "name": "Expense & Habit",
-  "short_name": "Expense",
+  "name": "KhangJournal",
+  "short_name": "KhangJournal",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

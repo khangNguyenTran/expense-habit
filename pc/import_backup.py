@@ -1,18 +1,22 @@
-"""M0: import a phone backup into tracker.db (SQLite) next to the project.
+"""Import phone backups into tracker.db (SQLite) next to the project.
 
 Same merge rule as docs/merge.js: match by id, the newer updated_at wins,
-deleted entries stay as tombstones. Importing the same file twice changes nothing.
+deleted entries stay as tombstones. Importing the same file twice changes nothing,
+so it is safe to import every backup in the folder each time.
 
-    python pc\\import_backup.py <backup.json> [<backup2.json> ...]
+    python pc\\import_backup.py                 imports all backups in iCloudDrive\\KhangJournal
+    python pc\\import_backup.py <backup.json>   imports just these files
 """
 import json
 import sqlite3
 import sys
 from pathlib import Path
 
-APP = "expense-habit"
+APP = "khangjournal"
+OLD_APPS = ("expense-habit",)  # backups made before the rename
 SCHEMA = 1
 DB_PATH = Path(__file__).resolve().parent.parent / "tracker.db"
+BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal"
 
 FIELDS = ("id", "created_at", "updated_at", "deleted", "amount", "currency", "note", "date")
 
@@ -27,8 +31,8 @@ def connect(path=DB_PATH):
 
 def load_backup(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("app") != APP:
-        raise ValueError("Not an Expense & Habit backup")
+    if not isinstance(data, dict) or (data.get("app") != APP and data.get("app") not in OLD_APPS):
+        raise ValueError("Not a KhangJournal backup")
     if data.get("schema", 0) > SCHEMA:
         raise ValueError("Backup is from a newer app version")
     return data["entries"]
@@ -55,14 +59,23 @@ def merge(con, entries):
     return added, updated, unchanged
 
 
+def find_backups(folder=BACKUP_DIR):
+    return sorted(p for p in Path(folder).glob("*.json"))
+
+
 def main(argv):
-    if not argv:
-        print(__doc__)
-        return 2
+    paths = [Path(a) for a in argv] or find_backups()
+    if not paths:
+        print(f"No backups found in {BACKUP_DIR}")
+        return 1
     con = connect()
-    for path in argv:
-        added, updated, unchanged = merge(con, load_backup(path))
-        print(f"{Path(path).name}: {added} added, {updated} updated, {unchanged} unchanged")
+    for path in paths:
+        try:
+            added, updated, unchanged = merge(con, load_backup(path))
+        except (ValueError, OSError, json.JSONDecodeError) as err:
+            print(f"{path.name}: skipped ({err})")
+            continue
+        print(f"{path.name}: {added} added, {updated} updated, {unchanged} unchanged")
     live = con.execute("SELECT currency, COUNT(*), SUM(amount) FROM entries WHERE deleted=0 GROUP BY currency").fetchall()
     for cur, n, total in live:
         print(f"  {cur}: {n} entries, total {total:,.2f}")

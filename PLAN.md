@@ -1,10 +1,13 @@
-# prj10 — Expense & Habit Tracker: plan (draft, 2026-12-06)
+# prj10 — KhangJournal: plan (draft, 2026-12-06)
+
+The app is named **KhangJournal** (renamed 2026-12-06 from "Expense & Habit"). It has three parts: expenses, habits and mood.
 
 Status: **plan only, decisions confirmed.** Nothing is built yet. Next step: the M0 spike.
 
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.
-- **Scope:** one app with two tabs, Expenses and Habits.
+- **Scope:** one app with three tabs: Expenses, Habits and **Mood** (Mood added 2026-12-06).
+- **Backups:** saved to **iCloud Drive → KhangJournal** (on the PC: `C:\Users\vinhk\iCloudDrive\KhangJournal`).
 - **Input:** quick manual entry only (no bank CSV, no receipt OCR).
 - **Hosting:** GitHub Pages, using your existing account.
 - **Currency:** **VND and SGD.**
@@ -66,6 +69,16 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 - **Streaks:** the current and best streak. A weekly habit's streak counts weeks.
 - **Calendar heatmap:** one per habit, showing the last 3 months.
 
+### Mood tab (phone)
+- **One-tap check-in:** five faces (😞 🙁 😐 🙂 😄) for mood levels 1–5.
+  - Several check-ins a day are allowed. The day's mood is their average.
+- **Tags (optional):** tap chips for what affected your mood, e.g. Slept well, Work, Family, Friends, Exercise, Sick, Stress. You can edit the list.
+- **Note (optional):** a few lines about the day, which is the "journal" part of KhangJournal. Notes can be searched.
+- **Year in pixels:** a calendar with one square per day, coloured by that day's mood.
+- **Simple insights:**
+  - average mood per tag ("Exercise days: 4.1, other days: 3.3");
+  - the mood trend over the last 30 days.
+
 ### Data safety (phone)
 - **Persistent storage:** the app asks the browser for persistent storage so the browser doesn't clear the data on its own.
 - **Backup reminder:** the app shows "Last backup: N days ago" and nudges you after 7 days.
@@ -75,9 +88,13 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 - **Import a backup:** pick the file or drop it on the window. Data is merged into SQLite and re-imports are safe.
 - **Expense reports:** monthly totals (in the default currency, with the VND/SGD split), budget vs actual for each month, a breakdown by category, a month-to-month trend chart and the top notes.
 - **Habit reports:** a completion % and streak for each habit, plus a year heatmap.
+- **Mood reports:** year in pixels, mood trend, average mood per tag, and the notes in a searchable list.
 - **CSV export.**
 
 ## Nice extras (later)
+
+- **Mood ↔ habits ↔ spending:** e.g. "your mood averages 4.2 on gym days", or "you spend 30 % more on Fun on low-mood days".
+- **App lock:** your journal notes are private, so the app could ask for Face ID or a passcode on open. This is a WebAuthn passkey prompt on iPhone, and M0-style testing is needed first.
 
 - **Habit ↔ spending link:** e.g. a "No eating out" habit is ticked automatically on days with no Food spending over 50k.
 - Recurring expenses (rent, subscriptions) added automatically each month.
@@ -105,8 +122,11 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
   You'll do the phone steps. I'll set up the repo and the page.
 - **M1:** Expenses tab: the quick-entry parser (VND + SGD) with its tests, the today list, categories, **monthly budgets with warnings**, settings (default currency VND/SGD, rate) and backup/restore.
 - **M2:** Habits tab with check, weekly and count habits, streaks and the heatmap.
-- **M3:** PC exe with import, expense reports (incl. budget vs actual), habit reports and CSV export.
-- **M4:** Extras: recurring expenses, the habit ↔ spending link, and maybe Tailscale sync.
+- **M3:** Mood tab with check-ins, tags, notes, year in pixels and insights.
+- **M4:** PC exe with import from `iCloudDrive\KhangJournal`, expense reports (incl. budget vs actual), habit and mood reports, and CSV export.
+- **M5:** Extras: the mood/habit/spending links, recurring expenses, app lock, and maybe Tailscale sync.
+
+Backups get a schema number. Each tab that adds a new kind of data (habits in M2, moods in M3) raises it. Older backups still import.
 
 ## Risks
 
