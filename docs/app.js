@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.3";
+const VERSION = "0.3.4";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -860,7 +860,8 @@ function renderSettings() {
         Restore only adds what's missing; it never erases anything.</p>
       <div style="display:flex;gap:8px"><button class="btn" data-action="backup" style="flex:1">Backup…</button>
         <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div>
-      <button class="link small" data-action="export-csv" style="margin-top:12px">Export CSV for Excel or Sheets…</button></section>
+      <button class="link small" data-action="backup-help" style="margin-top:12px;display:block">Save to the same folder every time (one tap)…</button>
+      <button class="link small" data-action="export-csv" style="margin-top:10px">Export CSV for Excel or Sheets…</button></section>
     <h2>About</h2><section class="card small">
       <div class="row"><span>Version</span><span>${VERSION}</span></div>
       <div class="row"><span>Opened from home screen</span><span>${standalone ? "yes" : "no: Share → Add to Home Screen"}</span></div>
@@ -1306,6 +1307,25 @@ function openLockOffSheet() {
   });
 }
 
+// A web app can't choose the folder "Save to Files" opens in, but an Apple Shortcut in the share sheet can.
+function openBackupHelp() {
+  sheet(`<h3>Back up in one tap</h3>
+    <p class="small">iPhone web apps can't pick the folder for you. An Apple <b>Shortcut</b> can: it saves the backup straight
+      into <b>iCloud Drive → KhangJournal → Data</b> without asking. Set it up once:</p>
+    <ol class="steps small">
+      <li>Open the <b>Shortcuts</b> app and tap <b>＋</b> to make a new shortcut. Name it <b>Save to KhangJournal</b>.</li>
+      <li>Tap the <b>ⓘ</b> (details) button and turn on <b>Show in Share Sheet</b>. Close the details.</li>
+      <li>At the top, set it to receive <b>Files</b> from the Share Sheet (tap the blue words to change them).</li>
+      <li>Add the action <b>Save File</b>. Turn <b>Ask Where to Save</b> off.</li>
+      <li>Set the destination to <b>iCloud Drive → KhangJournal → Data</b>. Tap <b>Done</b>.</li>
+    </ol>
+    <p class="small">From then on: <b>Backup…</b> → in the share sheet tap <b>Save to KhangJournal</b>. Done, no folder to pick.
+      If it isn't in the first row, swipe the app row to the end → <b>More</b> → add it to Favourites.</p>
+    <p class="small muted">Each backup has its own date and time in the name, so older ones are kept. Restore always adds
+      what's missing and never erases, so it's fine to keep several.</p>
+    <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
+}
+
 // ---------- events ----------
 async function onAction(el) {
   const a = el.dataset.action, id = el.dataset.id;
@@ -1338,6 +1358,7 @@ async function onAction(el) {
       $("#sheet").close(); render(); toast(`${w.name} deleted`); break;
     }
     case "export-csv": await exportCsv(); break;
+    case "backup-help": openBackupHelp(); break;
     case "lock-settings": openLockSheet(); break;
     case "lock-faceid": await addFaceId(); break;
     case "lock-off": openLockOffSheet(); break;

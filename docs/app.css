@@ -231,3 +231,5 @@ li.swipe .swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 88
 .facebtns.picked button.on span { filter: none; opacity: 1; transform: scale(1.12); }
 .facebtns.picked button.on small { color: var(--fg); font-weight: 600; }
 .sheet-err { color: var(--bad); font-size: 14px; margin: 4px 0 8px; }
+.steps { padding-left: 20px; margin: 8px 0 12px; }
+.steps li { margin: 0 0 8px; }

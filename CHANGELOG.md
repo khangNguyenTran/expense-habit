@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4 — 2026-12-06
+- **Backups to the same folder every time:** Settings → Backup → "Save to the same folder every time".
+  - A web app can't choose the folder "Save to Files" opens in.
+  - The new screen explains how to make an Apple Shortcut, **Save to KhangJournal**, that appears in the share sheet and saves straight into iCloud Drive → KhangJournal → Data without asking.
+
 ## 0.3.3 — 2026-12-06
 - **Removed the Archive option for wallets** (you reported a bug in it). Wallets archived earlier show again, and saving one clears the old flag. Delete still works. Habits keep their Archive option.
 
