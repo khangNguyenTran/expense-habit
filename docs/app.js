@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.9";
+const VERSION = "0.3.10";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -508,7 +508,7 @@ function renderGroup(g) {
 // 53 weeks are drawn; the box opens scrolled to the newest ~6 months, swipe right for the rest of the year.
 const GRID_WEEKS = 53;
 const monthShort = (d) => new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, 1).toLocaleString("en-GB", { month: "short" });
-function grid(cell) {
+function grid(cell, scope) {
   const t = today(), cols = Habits.gridColumns(t, GRID_WEEKS);
   let months = "", cells = "";
   cols.forEach((col, i) => {
@@ -516,7 +516,7 @@ function grid(cell) {
     months += `<span>${first ? monthShort(first) : i === 0 ? monthShort(col[0]) : ""}</span>`;
     for (const d of col) {
       cells += d > t ? `<i class="fut"></i>`
-        : `<i class="${cell(d)}${d === t ? " today" : ""}" data-action="day" data-date="${d}"></i>`;
+        : `<i class="${cell(d)}${d === t ? " today" : ""}" data-action="day" data-date="${d}" data-scope="${scope}"></i>`;
     }
   });
   return `<div class="gridbox"><div class="gdays"><span></span><span>M</span><span></span><span>W</span><span></span><span>F</span><span></span><span>S</span></div>
@@ -532,7 +532,7 @@ function monthCal(tab, cell) {
   for (let i = 1; i <= dim; i++) {
     const d = m + "-" + String(i).padStart(2, "0");
     const c = d > t ? { cls: "fut" } : cell(d);
-    html += `<div class="mc ${c.cls || ""}${d === t ? " today" : ""}" ${d <= t ? `data-action="day" data-date="${d}"` : ""}>` +
+    html += `<div class="mc ${c.cls || ""}${d === t ? " today" : ""}" ${d <= t ? `data-action="day" data-date="${d}" data-scope="${tab}"` : ""}>` +
       `<span>${i}</span>${c.inner || ""}</div>`;
   }
   return `<div class="monthbar"><button data-action="calmonth" data-tab="${tab}" data-d="-1" aria-label="Previous month">‹</button>
@@ -584,7 +584,7 @@ function habitRow(h, d = today()) {
     <div class="sw"><button class="hcheck" data-action="habit-tap" data-id="${h.id}" data-date="${d}" aria-label="Tick ${esc(h.name)}">${icon}</button>
     <div class="mid tap" data-action="habit-open" data-id="${h.id}"><div>${esc(h.emoji)} ${esc(h.name)}</div><div class="small muted">${info}</div></div>
     ${sk.n ? `<span class="streak">🔥 ${sk.n}</span>` : ""}
-    <button class="more" data-action="day" data-date="${d}" aria-label="More for this day">⋯</button></div></li>`;
+    <button class="more" data-action="day" data-date="${d}" data-scope="habits" aria-label="More for this day">⋯</button></div></li>`;
 }
 
 async function setLog(h, date, status, count = 0) {
@@ -646,7 +646,7 @@ function renderHabits() {
   return `<h1>Habits <span class="muted small">${due.length ? `${done} of ${due.length} done today` : ""}</span></h1>
     ${calSwitch("habits")}
     <section class="card">${S.cal.habits === "grid"
-      ? `<h2>All habits · last 12 months</h2>${grid(cell)}${legend(["l0", "l1", "l2", "l3", "l4"])}`
+      ? `<h2>All habits · last 12 months</h2>${grid(cell, "habits")}${legend(["l0", "l1", "l2", "l3", "l4"])}`
       : monthCal("habits", (d) => ({ cls: cell(d) }))}</section>
     ${hs.map(habitMapCard).join("")}
     ${habitList(due, t) || `<section class="card muted">No habits due today.</section>`}
@@ -667,7 +667,7 @@ function habitMapCard(h) {
   return `<section class="card habitmap"><h2 class="row tap" data-action="habit-open" data-id="${h.id}">
       <span>${esc(h.emoji)} ${esc(h.name)} <span class="muted">· ${schedule(h)}</span></span>
       <span>${sk.n ? `🔥 ${sk.n}` : ""} ›</span></h2>
-    ${S.cal.habits === "grid" ? grid(cell)
+    ${S.cal.habits === "grid" ? grid(cell, "habits")
       : monthCal("habits", (d) => { const c = cell(d); return { cls: c, inner: c === "l4" ? "<em>✓</em>" : "" }; })}</section>`;
 }
 
@@ -688,7 +688,7 @@ function renderHabitDetail(id) {
     ${Habits.isDue(h, t) && !h.archived ? `<ul class="list">${habitRow(h)}</ul>` : ""}
     ${h.type !== "money" ? habitSpendLine(h) : ""}
     ${calSwitch("habits")}
-    <section class="card">${S.cal.habits === "grid" ? grid(cell)
+    <section class="card">${S.cal.habits === "grid" ? grid(cell, "habits")
       : monthCal("habits", (d) => { const c = cell(d); return { cls: c, inner: c === "l4" ? "<em>✓</em>" : "" }; })}
       <div class="legend-row small muted"><i class="l4"></i><span>done</span><i class="skip"></i><span>skipped</span>
         ${h.type === "quit" ? `<i class="slip"></i><span>slipped</span>` : `<i class="l0"></i><span>missed</span>`}<i class="off"></i><span>not due</span></div></section>
@@ -741,7 +741,8 @@ function openHabitSheet(id) {
 }
 
 // ---------- one day: habits, mood and money together ----------
-function openDaySheet(date) {
+function openDaySheet(date, scope = "all") {
+  const show = (part) => scope === "all" || scope === part;
   const t = today();
   const hs = liveHabits(true).filter((h) => Habits.isDue(h, date) || Habits.logOf(S.habitlogs, h, date));
   const habitsHtml = hs.map((h) => {
@@ -760,19 +761,21 @@ function openDaySheet(date) {
   const moods = liveMoods().filter((m) => m.date === date).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const entries = liveEntries().filter((e) => e.date === date);
   const spent = entries.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
-  sheet(`<h3>${dayLabel(date, true)}${date === t ? " · today" : ""}</h3>
-    <h2>✅ Habits</h2>${hs.length ? `<ul class="list">${habitsHtml}</ul>` : `<p class="small muted">No habits due.</p>`}
-    <h2>🙂 Mood</h2>
+  const title = { habits: "Habits", mood: "Mood", money: "Money" }[scope];
+  sheet(`<h3>${dayLabel(date, true)}${date === t ? " · today" : ""}${title ? ` <span class="muted">· ${title}</span>` : ""}</h3>
+    ${show("habits") ? `${scope === "all" ? "<h2>✅ Habits</h2>" : ""}${hs.length ? `<ul class="list">${habitsHtml}</ul>` : `<p class="small muted">No habits due.</p>`}` : ""}
+    ${show("mood") ? `${scope === "all" ? "<h2>🙂 Mood</h2>" : ""}
     ${moods.length ? `<ul class="list">${moods.map((m) => swipeRow("moods", m.id, "edit-mood", `<span class="em">${Mood.FACES[m.level - 1]}</span>
       <div class="mid"><div>${Mood.NAMES[m.level - 1]}${m.time ? ` · ${m.time}` : ""}</div><div class="small muted">${esc(tagLabels(m.tags))}</div></div><span class="chev">›</span>`)).join("")}</ul>` : ""}
     <div class="small muted">${moods.length ? "Add another check-in" : "Add a check-in for this day"}</div>
-    <div class="facebtns small-faces ${moods.length ? "picked" : ""}">${Mood.FACES.map((f, i) => `<button type="button" data-action="mood-add" data-level="${i + 1}" data-date="${date}" aria-label="${Mood.NAMES[i]}" class="${moods.at(-1)?.level === i + 1 ? "on" : ""}"><span>${f}</span></button>`).join("")}</div>
-    <h2 class="row"><span>💰 Money</span><span class="amt">${spent ? fmt(spent) : ""}</span></h2>
-    ${entries.length ? `<ul class="list">${entries.map(entryRow).join("")}</ul>` : `<p class="small muted">Nothing spent.</p>`}
+    <div class="facebtns small-faces ${moods.length ? "picked" : ""}">${Mood.FACES.map((f, i) => `<button type="button" data-action="mood-add" data-level="${i + 1}" data-date="${date}" aria-label="${Mood.NAMES[i]}" class="${moods.at(-1)?.level === i + 1 ? "on" : ""}"><span>${f}</span></button>`).join("")}</div>` : ""}
+    ${show("money") ? `<h2 class="row"><span>${scope === "all" ? "💰 Money" : "Spent"}</span><span class="amt">${spent ? fmt(spent) : ""}</span></h2>
+    ${entries.length ? `<ul class="list">${entries.map(entryRow).join("")}</ul>` : `<p class="small muted">Nothing spent.</p>`}` : ""}
     <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
   S.daySheet = date;
+  S.dayScope = scope;
 }
-const refreshDay = () => { if (S.daySheet && $("#sheet").open) openDaySheet(S.daySheet); };
+const refreshDay = () => { if (S.daySheet && $("#sheet").open) openDaySheet(S.daySheet, S.dayScope); };
 
 // ---------- Mood ----------
 const liveMoods = () => [...S.moods.values()].filter((m) => !m.deleted);
@@ -811,7 +814,7 @@ function renderMood() {
     <section class="card"><h2>How are you?</h2>${moodCard()}</section>
     ${calSwitch("mood")}
     <section class="card">${S.cal.mood === "grid"
-      ? `<h2>Last 12 months</h2>${grid((d) => (avgs.has(d) ? "m" + lv(d) : "off"))}
+      ? `<h2>Last 12 months</h2>${grid((d) => (avgs.has(d) ? "m" + lv(d) : "off"), "mood")}
          <div class="legend-row small muted">${Mood.FACES.map((f, i) => `<i class="m${i + 1}"></i><span>${f}</span>`).join("")}</div>`
       : monthCal("mood", (d) => (avgs.has(d) ? { cls: "m" + lv(d), inner: `<em>${Mood.FACES[lv(d) - 1]}</em>` } : {}))}</section>
     ${insightsCard(ins)}`;
@@ -876,7 +879,7 @@ function spendingGrid() {
   const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
   const [a, b, c] = [q(0.25), q(0.5), q(0.75)];
   const cell = (d) => { const v = daily.get(d); return !v ? "l0" : v <= a ? "s1" : v <= b ? "s2" : v <= c ? "s3" : "s4"; };
-  return `<h2>Spending · last 12 months</h2><section class="card">${grid(cell)}${legend(["l0", "s1", "s2", "s3", "s4"])}</section>`;
+  return `<h2>Spending · last 12 months</h2><section class="card">${grid(cell, "money")}${legend(["l0", "s1", "s2", "s3", "s4"])}</section>`;
 }
 
 // ---------- Settings ----------
@@ -1483,7 +1486,7 @@ async function onAction(el) {
     case "close": $("#sheet").close(); break;
     case "calview": S.cal[el.dataset.tab] = el.dataset.v; render(); break;
     case "calmonth": S.calMonth[el.dataset.tab] = Money.addMonths(S.calMonth[el.dataset.tab], Number(el.dataset.d)); render(); break;
-    case "day": openDaySheet(el.dataset.date); break;
+    case "day": openDaySheet(el.dataset.date, el.dataset.scope || "all"); break;
     case "habit-tap": await habitTap(S.habits.get(id), el.dataset.date); render(); break;
     case "habit-open": $("#sheet").close(); go({ tab: "habits", habitView: { name: "detail", id } }); break;
     case "habit-back": goBack(); break;

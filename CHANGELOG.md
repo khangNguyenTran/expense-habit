@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.10 — 2026-12-06
+- **A tapped square shows only its own part of the day.**
+  - The Mood map (grid or month) shows only that day's mood.
+  - The Habits maps and the ⋯ on a habit row show only habits.
+  - The Spending map shows only money.
+  - The window title says which ("Sun 6 Dec · Mood").
+
 ## 0.3.9 — 2026-12-06
 - **Swipe a habit:** left = **Done** (green), right = **Skip** (grey; the streak is kept). The row springs back.
   - Count habits jump to their target, and quit habits go back to "clean".
