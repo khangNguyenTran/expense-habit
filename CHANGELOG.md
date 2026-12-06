@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — 2026-12-06 (M2 Habits + M3 Mood)
+- **Habits tab:**
+  - five types: Every day (default), Specific days, N times a week, a number each day, and Quit;
+  - grouped by time of day; **Skip** keeps the streak; streak 🔥, best streak, and this month / this year %;
+  - archive or delete habits;
+  - starter habit **Jogging, Sat + Sun afternoon**, created once.
+- **Mood tab:**
+  - one tap on 😞 🙁 😐 🙂 😄, then optional tags; several check-ins a day are allowed;
+  - edit or delete a check-in, and edit the tag list in Settings;
+  - **insights:** last 30 days, days per mood, by weekday, and mood with vs without each tag and on habit days.
+- **GitHub-style grids:**
+  - all habits, each habit, mood, and a new **spending grid** on the Money tab;
+  - 53 weeks, weeks start on Monday, opens on the last ~6 months;
+  - **Grid | Month** calendar switch on Habits and Mood.
+- **Day view:** tap any square (or ⋯ on a habit) to see that day's habits, mood and money, and fill in what you forgot.
+- **Today tab:** shows the habits due today with tick boxes, and the mood check-in.
+- **Backups:** schema 3, which adds habits, habit logs and moods. Older backups still restore. The PC importer reads schema 3, but the PC side is on hold: phone first.
+- **Tests:** 75 Node, 10 Python.
+
 ## 0.1.0 — 2026-12-06 (M1: Money)
 - **Tabs:** a bottom tab bar (Today · Money · Habits · Mood · Settings). The app opens on Today. Habits and Mood are placeholders until M2 and M3.
 - **Quick entry** on Today and Money: `45k pho`, `+25tr salary`, `5 sgd kopi`, `s$5`, `45000đ`, `grab 60k hôm qua`.

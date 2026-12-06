@@ -59,6 +59,14 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT grp FROM categories").fetchone()[0], "need")
         self.assertEqual(self.con.execute("SELECT month_from, amount FROM budgets").fetchone(), ("2026-12", 3e6))
 
+    def test_schema3_habits_and_moods(self):
+        logs = [{"id": "jogging@2026-12-06", "updated_at": "t1", "habitId": "jogging", "date": "2026-12-06", "status": "done", "count": 0}]
+        moods = [{"id": "m1", "updated_at": "t1", "date": "2026-12-06", "time": "21:00", "level": 4, "tags": ["exercise"]}]
+        self.assertEqual(ib.merge(self.con, logs, "habitlogs"), (1, 0, 0))
+        self.assertEqual(ib.merge(self.con, moods, "moods"), (1, 0, 0))
+        self.assertEqual(self.con.execute("SELECT habit_id, status FROM habitlogs").fetchone(), ("jogging", "done"))
+        self.assertEqual(self.con.execute("SELECT level FROM moods").fetchone()[0], 4)
+
     def test_m0_entries_get_defaults(self):
         ib.merge(self.con, [entry("a", "t1")])
         self.assertEqual(self.con.execute("SELECT kind, category_id FROM entries").fetchone(), ("expense", "other"))

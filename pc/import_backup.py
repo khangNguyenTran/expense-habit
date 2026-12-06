@@ -14,7 +14,7 @@ from pathlib import Path
 
 APP = "khangjournal"
 OLD_APPS = ("expense-habit",)  # backups made before the rename
-SCHEMA = 2
+SCHEMA = 3
 DB_PATH = Path(__file__).resolve().parent.parent / "tracker.db"
 BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal" / "Data"
 
@@ -25,9 +25,12 @@ TABLES = {
     "budgets": ("category_id", "month_from", "amount", "currency"),
     "repeats": ("note", "amount", "currency", "category_id", "kind", "day", "active"),
     "settings": (),
+    "habits": ("name", "emoji", "type", "start", "archived"),
+    "habitlogs": ("habit_id", "date", "status", "count"),
+    "moods": ("date", "time", "level"),
 }
 # Phone field name -> column name, where they differ.
-RENAME = {"categoryId": "category_id", "repeatId": "repeat_id", "group": "grp", "from": "month_from"}
+RENAME = {"categoryId": "category_id", "repeatId": "repeat_id", "group": "grp", "from": "month_from", "habitId": "habit_id"}
 
 
 def connect(path=DB_PATH):

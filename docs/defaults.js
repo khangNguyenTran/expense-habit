@@ -29,7 +29,17 @@
     }));
   }
 
-  const api = { starterCategories };
+  // The first habit: jogging on weekend afternoons.
+  const starterHabit = (start) => ({
+    id: "jogging", emoji: "🏃", name: "Jogging", type: "days", days: [6, 7], perWeek: 3, target: 1,
+    timeOfDay: "afternoon", start, order: 0, archived: false,
+  });
+
+  const MOOD_TAGS = ["Slept well", "Slept badly", "Family", "Friends", "Partner", "Productive", "Stressed",
+    "Overtime", "Exercise", "Sick", "Went out", "Stayed home", "Rain"];
+  const moodTags = () => MOOD_TAGS.map((label) => ({ id: label.toLowerCase().replace(/\s+/g, "-"), label }));
+
+  const api = { starterCategories, starterHabit, moodTags };
   if (typeof module !== "undefined") module.exports = api;
   else root.Defaults = api;
 })(this);

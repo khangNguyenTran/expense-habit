@@ -1,7 +1,7 @@
 // Offline cache. Bump CACHE whenever any file below changes, so phones pick up the new version.
-const CACHE = "kj-0.1.0";
+const CACHE = "kj-0.2.0";
 const FILES = [
-  "./", "index.html", "app.css", "app.js", "merge.js", "parse.js", "money.js", "defaults.js", "db.js",
+  "./", "index.html", "app.css", "app.js", "merge.js", "parse.js", "money.js", "habits.js", "mood.js", "defaults.js", "db.js",
   "manifest.webmanifest",
   "apple-touch-icon.png", "icon-192.png", "icon-512.png",
 ];

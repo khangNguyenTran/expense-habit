@@ -218,6 +218,21 @@ Research shows that people open a budget app to answer one question: **"How much
 
 ---
 
+## 4b. Grids and calendars (added 2026-12-06)
+
+Habits, Mood and Money all use the same **GitHub-style grid**:
+- **Layout:** columns are weeks, rows are Mon–Sun (**weeks start on Monday**).
+- **Range:** 53 weeks are drawn. The grid opens on the newest ~6 months; swipe right for the rest of the year.
+- **Today** has an outline. **Tap a square** to open that day: its habits (Done / Skip, or −/+ for count habits), mood check-ins (add one for that day too), and money spent. Forgotten days can be filled in from there.
+- **Grid | Month** switch on Habits and Mood. The month view is a normal calendar: ✓ on done days, the day's face for mood.
+
+| Grid | Colours |
+|---|---|
+| All habits (Habits tab) | GitHub greens. Darker = more of that day's due habits done. Faint = nothing due |
+| One habit (habit screen) | Green = done, striped = skipped, grey = missed, faint = not scheduled, red = slipped (quit habits) |
+| Mood | One colour per face: 😞 red · 🙁 orange · 😐 yellow · 🙂 light green · 😄 green. Several check-ins a day are averaged |
+| Spending (Money tab) | Amber shades by how much you spent that day, in quarters of your own spending days |
+
 ## 5. Data and order of work
 
 - **Backups:** one JSON backup holds everything:
@@ -236,9 +251,9 @@ Research shows that people open a budget app to answer one question: **"How much
 | Milestone | Content |
 |---|---|
 | **M1** | Tab bar + **Today** (money part) + **Money** tab: quick entry, the 12 categories with Need/Want, summary panel with 50/30/20 bars, budgets with warnings and rollover, the 50/30/20 helper, **repeating entries (salary, rent, subscriptions)**, Settings, backup/restore |
-| **M2** | **Habits** tab + its part of Today: daily (default) and other types, Skip, streaks, heatmap, the Jogging starter habit |
-| **M3** | **Mood** tab + its part of Today: 5-face check-in, tags, year in pixels, insights |
-| **M4** | PC app: import from `KhangJournal\Data`, reports for all three |
+| **M2** | **Habits** tab + its part of Today: daily (default) and other types, Skip, streaks, the GitHub grid, the Jogging starter habit |
+| **M3** | **Mood** tab + its part of Today: 5-face check-in, tags, the mood grid, insights |
+| **M4** | **Later (phone first):** PC app: import from `KhangJournal\Data`, reports for all three |
 | **M5** | Later: photos, app lock, wallets/transfers |
 
 ---
