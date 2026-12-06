@@ -1,0 +1,12 @@
+# personal data — never commit
+tracker.db
+*.db
+*backup*.json
+
+# PC builds
+build/
+_internal/
+versions/
+*.exe
+*.lnk
+__pycache__/
