@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2 — 2026-12-07
+- **Help for the Automatic limit:** a "ⓘ Help" button in Daily & weekly limits opens an explanation inside the window (what you've typed is kept). It has:
+  - the 4 steps;
+  - a worked example: 12tr − Travel 1.5tr − Gifts 500k = 10tr ÷ 31 = 323k a day, 2.26tr a week, 357k a day in February;
+  - **the same sum with your own budgets**;
+  - how the fixed daily limit differs from the changing "Safe per day".
+
 ## 0.4.1 — 2026-12-07
 - **Mood map key spaced out:** each colour square sits next to its face, with even space between the five pairs and larger faces.
 

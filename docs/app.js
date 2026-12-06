@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1528,11 +1528,49 @@ function categoryRings(period) {
       <b>${esc(r.cat.emoji)} ${esc(r.cat.name)}</b><span class="small muted">${short(r.spent)}${oneOff.has(r.cat.id) ? " · one-off: see Month"
         : r.budget ? ` / ${short(r.budget)}` : " · no budget"}</span></div>`).join("")}</div>`;
 }
+// What "Automatic" does, with a fixed example and the same sum done with your own budgets.
+function limitsHelp() {
+  const t = today(), m = Money.monthOf(t), dim = Money.daysInMonth(m), rate = S.settings.rate;
+  const ex = limitsSettings().exclude ?? Money.DEFAULT_EXCLUDE;
+  const budgetOf = (id) => { const b = Money.budgetFor([...S.budgets.values()], id, m); return b ? Money.convert(b.amount, b.currency, cur(), rate) : 0; };
+  const overall = budgetOf("__all");
+  const left = ex.map((id) => [cat(id), budgetOf(id)]).filter(([, v]) => v > 0);
+  const own = cats((c) => c.group !== "income" && !ex.includes(c.id)).reduce((a, c) => a + budgetOf(c.id), 0);
+  const base = overall > 0 ? overall - left.reduce((a, [, v]) => a + v, 0) : own;
+  const yours = !base ? `<p>You don't have a monthly budget yet, so Automatic has nothing to divide. Set one in <b>Budgets</b>
+      (an Overall budget, or a budget per category), or switch to <b>Fixed</b>.</p>`
+    : `<ol class="steps">
+      <li>${overall > 0 ? `Overall budget: <b>${short(overall)}</b>` : `Your category budgets added up (no overall budget): <b>${short(own)}</b>`}</li>
+      ${overall > 0 && left.length ? `<li>Minus ${left.map(([c, v]) => `${esc(c.name)} ${short(v)}`).join(", ")} (not counted): <b>${short(base)}</b></li>` : ""}
+      <li>÷ ${dim} days in ${monthLabel(m)} = <b>${short(base / dim)} a day</b></li>
+      <li>× 7 = <b>${short(base / dim * 7)} a week</b></li></ol>`;
+  return `<p><b>Automatic</b> turns your monthly budget into a daily and a weekly limit, so you know each day how much is fine to spend.</p>
+    <ol class="steps">
+      <li>Start from the month's budget: your <b>Overall budget</b>, or, if you haven't set one, your category budgets added up.</li>
+      <li>Take away the categories you chose not to count (big one-offs such as Travel and Gifts).</li>
+      <li>Divide by the number of days in the month: that's the <b>daily limit</b>.</li>
+      <li>Multiply by 7: that's the <b>weekly limit</b> (Monday to Sunday).</li></ol>
+    <div class="example"><b>Example</b>
+      <p>Overall budget 12tr, with Travel 1.5tr and Gifts 500k not counted:<br>
+        12tr − 1.5tr − 500k = <b>10tr</b><br>
+        December has 31 days: 10tr ÷ 31 = <b>323k a day</b><br>
+        323k × 7 = <b>2.26tr a week</b><br>
+        In February (28 days) the same budget gives 357k a day.</p>
+      <p>A 4tr flight booked under Travel doesn't touch these limits. A 200k dinner does: Today shows 200k / 323k.</p></div>
+    <div class="example"><b>With your budgets now</b>${yours}</div>
+    <p><b>Limit vs "Safe per day".</b> The daily limit stays the same all month: it's your plan.
+      "Safe per day" on the Today tab changes as you spend: it's what's left ÷ days left. Spend less than the limit and Safe per day goes up;
+      overspend and it goes down.</p>
+    <p class="muted">Automatic follows your budgets: change a budget, or start a new month, and the limits update. Prefer your own numbers? Choose <b>Fixed</b>.</p>`;
+}
+
 function openLimitsSheet() {
   const set = limitsSettings(), L = calc().limits(today());
   const ex = new Set(set.exclude ?? Money.DEFAULT_EXCLUDE);
   const val = (v) => (v ? plainAmount(Money.convert(v, set.currency || cur(), cur(), S.settings.rate), cur()) : "");
-  sheet(`<h3>Daily &amp; weekly limits</h3>
+  sheet(`<div class="sheet-head"><h3>Daily &amp; weekly limits</h3>
+      <button type="button" class="helpbtn" data-action="limits-help" aria-expanded="false">ⓘ Help</button></div>
+    <div class="help" hidden>${limitsHelp()}</div>
     <div class="seg" style="margin:0 0 12px">
       <label class="segopt"><input type="radio" name="mode" value="auto" ${set.mode !== "fixed" ? "checked" : ""} hidden><span>Automatic</span></label>
       <label class="segopt"><input type="radio" name="mode" value="fixed" ${set.mode === "fixed" ? "checked" : ""} hidden><span>Fixed</span></label></div>
@@ -1613,6 +1651,13 @@ async function onAction(el) {
     case "suggest": openSuggestSheet(); break;
     case "budget-period": S.budgetPeriod = el.dataset.v; render(); break;
     case "edit-limits": openLimitsSheet(); break;
+    case "limits-help": {
+      const box = $("#sheet .help");
+      box.hidden = !box.hidden;
+      el.setAttribute("aria-expanded", String(!box.hidden));
+      el.textContent = box.hidden ? "ⓘ Help" : "✕ Close help";
+      break;
+    }
     case "edit-targets": openTargetsSheet(); break;
     case "edit-cat": openCatSheet(id); break;
     case "edit-repeat": openRepeatSheet(id); break;
