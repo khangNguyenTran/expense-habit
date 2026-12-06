@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 — 2026-12-07
+- **Donut charts for Today and This week** on the Money tab, as well as This month. The three cards are stacked one below the other, each with its total and the top categories (tap one to open it).
+  - Past months show only their month.
+
 ## 0.4.3 — 2026-12-07
 - **New app icon:** your "B5 · Wink grin" design (a coin, a winking face and a tick).
   - The white corners are filled with the icon's cream, so iPhone's own rounding looks clean.

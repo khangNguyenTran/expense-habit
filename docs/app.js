@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -412,7 +412,7 @@ function renderMoney() {
       <strong>${monthLabel(m)}</strong><button data-action="month" data-d="1" aria-label="Next month">›</button></div>
     ${summaryCard(s)}
     ${isNow ? quickEntry() + entryDays(todays) : ""}
-    ${monthCard(m, c)}
+    ${breakdownCards(m, c, isNow)}
     ${walletsCard()}
     ${entryDays(isNow ? earlier : inMonth, inMonth.length ? "" : isNow ? "No entries yet this month. Try typing <b>45k pho</b> above." : "No entries this month.")}
     ${spendingGrid()}`;
@@ -461,14 +461,37 @@ function donutSvg(top, total) {
   }).join("");
   return `<svg width="104" height="104" viewBox="0 0 100 100" aria-hidden="true">${segs}</svg>`;
 }
-function monthCard(m, c) {
+// Spending by category as a donut: Today, This week and This month, one card below the other.
+// Past months show only their month.
+function breakdownCards(m, c, isNow) {
+  const t = today(), mon = Money.weekMonday(t);
+  const cards = isNow ? [donutCard("Today", t, t), donutCard("This week", mon, Money.addDays(mon, 6))] : [];
+  cards.push(monthDonut(m, c));
+  return cards.join("");
+}
+function byCategory(from, to) {
+  const sums = new Map();
+  for (const e of liveEntries()) {
+    if (e.kind !== "expense" || e.date < from || e.date > to) continue;
+    sums.set(e.categoryId, (sums.get(e.categoryId) || 0) + Money.entryValue(e, cur(), S.settings.rate));
+  }
+  return [...sums].sort((a, b) => b[1] - a[1]);
+}
+const donutLegend = (top) => top.slice(0, 5).map(([id, v]) =>
+  `<div class="tap" data-action="view" data-view="category" data-id="${esc(id)}"><i style="background:${color(id)}"></i>` +
+  `${esc(cat(id).emoji)} ${esc(cat(id).name)}<span class="muted amt" style="margin-left:auto">${short(v)}</span></div>`).join("");
+function donutCard(title, from, to) {
+  const top = byCategory(from, to), total = top.reduce((a, [, v]) => a + v, 0);
+  return `<h2 class="row"><span>${title} · by category</span><span class="amt">${total ? fmt(total) : ""}</span></h2><section class="card">${total
+    ? `<div class="donut">${donutSvg(top, total)}<div class="legend">${donutLegend(top)}</div></div>`
+    : `<div class="small muted">Nothing spent ${title === "Today" ? "today" : "this week"} yet.</div>`}</section>`;
+}
+function monthDonut(m, c) {
   const k = c.monthCard(m);
   if (!k.spent) return "";
-  const legend = k.top.slice(0, 5).map(([id, v]) =>
-    `<div class="tap" data-action="view" data-view="category" data-id="${esc(id)}"><i style="background:${color(id)}"></i>` +
-    `${esc(cat(id).emoji)} ${esc(cat(id).name)}<span class="muted amt" style="margin-left:auto">${short(v)}</span></div>`).join("");
   const b = k.biggest;
-  return `<h2>This month</h2><section class="card"><div class="donut">${donutSvg(k.top, k.spent)}<div class="legend">${legend}</div></div>
+  return `<h2 class="row"><span>This month · by category</span><span class="amt">${fmt(k.spent)}</span></h2><section class="card">
+    <div class="donut">${donutSvg(k.top, k.spent)}<div class="legend">${donutLegend(k.top)}</div></div>
     ${b ? `<div class="row small" style="margin-top:10px"><span class="muted">Biggest</span><span>${esc(b.entry.note || cat(b.entry.categoryId).name)} · <b class="amt">${short(b.value)}</b></span></div>` : ""}
     ${k.change !== null ? `<div class="row small"><span class="muted">vs last month</span><span>${k.change > 0 ? "+" : ""}${Math.round(k.change * 100)} %</span></div>` : ""}</section>`;
 }
