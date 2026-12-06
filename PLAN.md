@@ -2,7 +2,7 @@
 
 The app is named **KhangJournal** (renamed 2026-12-06 from "Expense & Habit"). It has three parts: expenses, habits and mood.
 
-Status: **M0 spike live (0.0.3); design agreed in DESIGN.md.** Next: the M0 iPhone test results, then M1.
+Status: **M1 (Money) built, 0.1.0.** The M0 iPhone checks are still to be done on the phone. Next: M2 (Habits).
 
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.

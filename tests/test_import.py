@@ -41,11 +41,33 @@ class MergeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ib.load_backup(p)
 
+    def test_schema2_backup_imports_every_store_once(self):
+        stores = {
+            "entries": [entry("a", "t1"), {"id": "b", "updated_at": "t1", "deleted": False, "amount": 25e6,
+                                           "currency": "VND", "categoryId": "income", "kind": "income", "date": "2026-12-25"}],
+            "categories": [{"id": "food", "updated_at": "t1", "name": "Food", "emoji": "🍜", "group": "need", "hidden": False}],
+            "budgets": [{"id": "food@2026-12", "updated_at": "t1", "categoryId": "food", "from": "2026-12", "amount": 3e6, "currency": "VND"}],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "b.json"
+            p.write_text(json.dumps({"app": "khangjournal", "schema": 2, "stores": stores}), encoding="utf-8")
+            loaded = ib.load_backup(p)
+        for table, records in loaded.items():
+            self.assertEqual(ib.merge(self.con, records, table)[0], len(records))
+            self.assertEqual(ib.merge(self.con, records, table), (0, 0, len(records)))
+        self.assertEqual(self.con.execute("SELECT kind, category_id FROM entries WHERE id='b'").fetchone(), ("income", "income"))
+        self.assertEqual(self.con.execute("SELECT grp FROM categories").fetchone()[0], "need")
+        self.assertEqual(self.con.execute("SELECT month_from, amount FROM budgets").fetchone(), ("2026-12", 3e6))
+
+    def test_m0_entries_get_defaults(self):
+        ib.merge(self.con, [entry("a", "t1")])
+        self.assertEqual(self.con.execute("SELECT kind, category_id FROM entries").fetchone(), ("expense", "other"))
+
     def test_accepts_pre_rename_backup(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "old.json"
             p.write_text(json.dumps({"app": "expense-habit", "schema": 1, "entries": []}), encoding="utf-8")
-            self.assertEqual(ib.load_backup(p), [])
+            self.assertEqual(ib.load_backup(p), {"entries": []})
 
     def test_finds_only_json_in_folder(self):
         with tempfile.TemporaryDirectory() as d:

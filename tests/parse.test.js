@@ -1,9 +1,10 @@
 // node --test tests/parse.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { parseAmount } = require("../docs/parse.js");
+const { parseAmount, parseEntry, guessCategory, keywordFor, fold } = require("../docs/parse.js");
+const { starterCategories } = require("../docs/defaults.js");
 
-const cases = [
+const amounts = [
   // input, selected currency, expected amount, expected currency
   ["45k", "VND", 45000, "VND"],
   ["45K", "VND", 45000, "VND"],
@@ -23,11 +24,66 @@ const cases = [
   ["1,200.5", "SGD", 1200.5, "SGD"],
   ["45k", "SGD", 45000, "VND"], // k always means VND
 ];
-
-for (const [input, cur, amount, currency] of cases) {
-  test(`${input} (${cur})`, () => assert.deepStrictEqual(parseAmount(input, cur), { amount, currency }));
+for (const [input, cur, amount, currency] of amounts) {
+  test(`amount ${input} (${cur})`, () => assert.deepStrictEqual(parseAmount(input, cur), { amount, currency }));
 }
 
 test("rejects non-amounts", () => {
   for (const bad of ["", "abc", "k", "45x", "tr2"]) assert.strictEqual(parseAmount(bad, "VND"), null, bad);
+});
+
+const entries = [
+  // text, default currency, expected subset
+  ["45k pho", "VND", { amount: 45000, currency: "VND", note: "pho", income: false, dayOffset: 0 }],
+  ["phở bò 45k", "VND", { amount: 45000, note: "phở bò" }],
+  ["+25tr salary", "VND", { amount: 25000000, income: true, note: "salary" }],
+  ["4.50 kopi", "SGD", { amount: 4.5, currency: "SGD", note: "kopi" }],
+  ["5sgd kopi", "VND", { amount: 5, currency: "SGD", note: "kopi" }],
+  ["s$5 kopi", "VND", { amount: 5, currency: "SGD" }],
+  ["$12.80 lunch", "VND", { amount: 12.8, currency: "SGD", note: "lunch" }],
+  ["5 sgd kopi", "VND", { amount: 5, currency: "SGD", note: "kopi" }],
+  ["45000đ bún", "SGD", { amount: 45000, currency: "VND", note: "bún" }],
+  ["grab 60k hôm qua", "VND", { amount: 60000, note: "grab", dayOffset: -1 }],
+  ["hqua 30k cafe", "VND", { amount: 30000, note: "cafe", dayOffset: -1 }],
+  ["yesterday 12 lunch", "SGD", { amount: 12, note: "lunch", dayOffset: -1 }],
+];
+for (const [text, cur, want] of entries) {
+  test(`entry "${text}" (${cur})`, () => {
+    const got = parseEntry(text, cur);
+    assert.ok(got, "parsed");
+    for (const k of Object.keys(want)) assert.deepStrictEqual(got[k], want[k], k);
+  });
+}
+
+test("entry without an amount is null", () => {
+  assert.strictEqual(parseEntry("pho", "VND"), null);
+  assert.strictEqual(parseEntry("", "VND"), null);
+});
+
+const cats = starterCategories("2026-12-06T00:00:00Z", "2026-12");
+const guesses = [
+  ["phở bò", "food"], ["Pho", "food"], ["cà phê sữa đá", "food"], ["kopi", "food"],
+  ["grab", "commute"], ["đổ xăng", "commute"], ["tiền điện", "home"], ["netflix", "subs"],
+  ["đám cưới bạn", "gifts"], ["salary", "income"], ["lương tháng 12", "income"], ["sách", "education"],
+  ["shopee", "shopping"], ["xyz", null],
+];
+for (const [note, id] of guesses) {
+  test(`guess "${note}" -> ${id}`, () => assert.strictEqual(guessCategory(note, cats), id));
+}
+
+test("longest keyword wins and learned keywords count", () => {
+  const custom = cats.map((c) => (c.id === "fun" ? { ...c, keywords: [...c.keywords, "grab bike tour"] } : c));
+  assert.strictEqual(guessCategory("grab bike tour", custom), "fun");
+  assert.strictEqual(guessCategory("grab", custom), "commute");
+});
+
+test("hidden categories are not guessed", () => {
+  const hidden = cats.map((c) => (c.id === "subs" ? { ...c, hidden: true } : c));
+  assert.strictEqual(guessCategory("netflix", hidden), null);
+});
+
+test("keyword to learn", () => {
+  assert.strictEqual(keywordFor("Bánh Xèo Bà Dưỡng ngon"), "banh xeo ba");
+  assert.strictEqual(keywordFor("trà đá"), "tra da");
+  assert.strictEqual(fold("  Đường   Phố "), "duong pho");
 });

@@ -1,0 +1,132 @@
+// node --test tests/money.test.js
+const test = require("node:test");
+const assert = require("node:assert");
+const M = require("../docs/money.js");
+const { starterCategories } = require("../docs/defaults.js");
+
+const T = "2026-12-01T00:00:00Z";
+let n = 0;
+const ent = (date, amount, categoryId, extra = {}) => ({
+  id: "e" + ++n, date, amount, currency: "VND", rate: 20000, categoryId,
+  kind: categoryId === "income" ? "income" : "expense", updated_at: T, deleted: false, ...extra,
+});
+const bud = (categoryId, from, amount, currency = "VND") =>
+  ({ id: categoryId + "@" + from, categoryId, from, amount, currency, updated_at: T, deleted: false });
+const settings = { currency: "VND", rate: 20000, targets: { need: 50, want: 30, save: 20 } };
+
+test("date helpers", () => {
+  assert.strictEqual(M.addMonths("2026-12", 1), "2027-01");
+  assert.strictEqual(M.addMonths("2026-01", -1), "2025-12");
+  assert.strictEqual(M.daysInMonth("2027-02"), 28);
+  assert.strictEqual(M.daysInMonth("2028-02"), 29);
+  assert.strictEqual(M.addDays("2026-03-01", -1), "2026-02-28");
+});
+
+test("currency conversion uses the entry's own rate", () => {
+  assert.strictEqual(M.entryValue({ amount: 10, currency: "SGD", rate: 19000 }, "VND", 20000), 190000);
+  assert.strictEqual(M.entryValue({ amount: 200000, currency: "VND", rate: 20000 }, "SGD", 25000), 10);
+});
+
+test("budget in force is the newest one starting on or before the month", () => {
+  const b = [bud("food", "2026-10", 3e6), bud("food", "2026-12", 4e6)];
+  assert.strictEqual(M.budgetFor(b, "food", "2026-11").amount, 3e6);
+  assert.strictEqual(M.budgetFor(b, "food", "2027-03").amount, 4e6);
+  assert.strictEqual(M.budgetFor(b, "food", "2026-09"), null);
+  assert.strictEqual(M.budgetFor([...b, bud("food", "2027-01", 0)], "food", "2027-02"), null); // 0 = removed
+});
+
+test("summary: left to spend, safe per day, pace, 50/30/20", () => {
+  const categories = starterCategories(T, "2026-12").map((c) => ({ ...c, rollover: false }));
+  const entries = [
+    ent("2026-12-01", 25e6, "income"),
+    ent("2026-12-02", 3e6, "food"),      // need
+    ent("2026-12-03", 1e6, "shopping"),  // want
+    ent("2026-12-05", 10, "food", { currency: "SGD", rate: 20000 }), // 200k need
+  ];
+  const calc = M.makeCalc({ entries, categories, budgets: [bud("__all", "2026-12", 12.4e6)], settings });
+  const s = calc.summary("2026-12", "2026-12-06");
+  assert.strictEqual(s.spent, 4.2e6);
+  assert.strictEqual(s.left, 8.2e6);
+  assert.strictEqual(s.daysLeft, 26);                       // 6th..31st
+  assert.strictEqual(Math.round(s.safePerDay), Math.round(8.2e6 / 26));
+  assert.strictEqual(s.pace.label, "Ahead of pace");        // 4.2tr vs 12.4tr*6/31 = 2.4tr
+  assert.strictEqual(s.saved, 20.8e6);
+  assert.strictEqual(s.groups.need.pct, 3.2e6 / 25e6 * 100);
+  assert.strictEqual(s.groups.want.pct, 1e6 / 25e6 * 100);
+  assert.ok(s.groups.ofIncome);
+});
+
+test("summary without an overall budget sums the category budgets", () => {
+  const categories = starterCategories(T, "2026-12").map((c) => ({ ...c, rollover: false }));
+  const entries = [ent("2026-12-02", 1e6, "food"), ent("2026-12-02", 5e5, "fun")];
+  const calc = M.makeCalc({ entries, categories, budgets: [bud("food", "2026-12", 3e6)], settings });
+  const s = calc.summary("2026-12", "2026-12-10");
+  assert.strictEqual(s.budget, 3e6);
+  assert.strictEqual(s.left, 2e6); // fun has no budget, so it isn't counted against food's
+  const food = s.rows.find((r) => r.cat.id === "food");
+  assert.strictEqual(food.pct, 1 / 3);
+});
+
+test("no budget at all: left is null, bars split spending", () => {
+  const categories = starterCategories(T, "2026-12");
+  const calc = M.makeCalc({ entries: [ent("2026-12-02", 3e5, "food"), ent("2026-12-02", 1e5, "fun")], categories, budgets: [], settings });
+  const s = calc.summary("2026-12", "2026-12-10");
+  assert.strictEqual(s.left, null);
+  assert.strictEqual(s.groups.ofIncome, false);
+  assert.strictEqual(s.groups.need.pct, 75);
+});
+
+test("rollover carries leftovers and overspending into later months", () => {
+  const categories = starterCategories(T, "2026-10").map((c) =>
+    c.id === "travel" ? { ...c, rollover: true, rolloverFrom: "2026-10" } : c);
+  const entries = [ent("2026-10-05", 1e6, "travel"), ent("2026-11-05", 4e6, "travel")];
+  const calc = M.makeCalc({ entries, categories, budgets: [bud("travel", "2026-10", 2e6)], settings });
+  assert.deepStrictEqual(calc.available("travel", "2026-10"), { base: 2e6, carry: 0, total: 2e6 });
+  assert.deepStrictEqual(calc.available("travel", "2026-11"), { base: 2e6, carry: 1e6, total: 3e6 });
+  assert.deepStrictEqual(calc.available("travel", "2026-12"), { base: 2e6, carry: -1e6, total: 1e6 });
+});
+
+test("categories without rollover don't carry", () => {
+  const categories = starterCategories(T, "2026-10").map((c) => ({ ...c, rollover: false }));
+  const calc = M.makeCalc({ entries: [], categories, budgets: [bud("food", "2026-10", 2e6)], settings });
+  assert.strictEqual(calc.available("food", "2026-11").carry, 0);
+});
+
+test("repeats: salary on its day, catch-up, short months, fixed ids", () => {
+  const rule = { id: "sal", active: true, startMonth: "2026-11", day: 31, amount: 25e6, currency: "VND",
+    note: "salary", categoryId: "income", kind: "income", deleted: false };
+  const due = M.dueRepeats([rule], new Set(), "2027-02-28", 20000);
+  assert.deepStrictEqual(due.map((e) => e.date), ["2026-11-30", "2026-12-31", "2027-01-31", "2027-02-28"]);
+  assert.deepStrictEqual(due.map((e) => e.id), ["rep-sal-2026-11", "rep-sal-2026-12", "rep-sal-2027-01", "rep-sal-2027-02"]);
+  // already added (or deleted) months are skipped
+  const again = M.dueRepeats([rule], new Set(due.map((e) => e.id)), "2027-02-28", 20000);
+  assert.strictEqual(again.length, 0);
+});
+
+test("repeats: not before the day, not when stopped", () => {
+  const rule = { id: "r", active: true, startMonth: "2026-12", day: 25, amount: 1, currency: "VND",
+    categoryId: "income", kind: "income", deleted: false };
+  assert.strictEqual(M.dueRepeats([rule], new Set(), "2026-12-24", 1).length, 0);
+  assert.strictEqual(M.dueRepeats([rule], new Set(), "2026-12-25", 1).length, 1);
+  assert.strictEqual(M.dueRepeats([{ ...rule, active: false }], new Set(), "2026-12-25", 1).length, 0);
+});
+
+test("50/30/20 helper spreads by last month's spending", () => {
+  const categories = starterCategories(T, "2026-12");
+  const last = new Map([["food", 3e6], ["commute", 1e6], ["fun", 1e6]]);
+  const s = M.suggestBudgets(20e6, categories, last, { need: 50, want: 30, save: 20 }, "VND");
+  assert.strictEqual(s.get("food"), 7.5e6);    // 10tr needs * 3/4
+  assert.strictEqual(s.get("commute"), 2.5e6);
+  assert.strictEqual(s.get("home"), 0);
+  assert.strictEqual(s.get("fun"), 6e6);       // all of wants
+  assert.ok(!s.has("income"));
+});
+
+test("this-month card", () => {
+  const categories = starterCategories(T, "2026-12");
+  const entries = [ent("2026-11-03", 2e6, "food"), ent("2026-12-03", 1e6, "food"), ent("2026-12-04", 2e6, "travel")];
+  const c = M.makeCalc({ entries, categories, budgets: [], settings }).monthCard("2026-12");
+  assert.strictEqual(c.top[0][0], "travel");
+  assert.strictEqual(c.biggest.value, 2e6);
+  assert.strictEqual(c.change, 0.5);
+});

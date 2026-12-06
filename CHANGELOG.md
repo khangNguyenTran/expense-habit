@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.0 — 2026-12-06 (M1: Money)
+- **Tabs:** a bottom tab bar (Today · Money · Habits · Mood · Settings). The app opens on Today. Habits and Mood are placeholders until M2 and M3.
+- **Quick entry** on Today and Money: `45k pho`, `+25tr salary`, `5 sgd kopi`, `s$5`, `45000đ`, `grab 60k hôm qua`.
+  - A live preview shows the amount, the guessed category and the day. Tap a chip to change the category.
+  - Picking a category by hand teaches it: the note becomes a keyword of that category.
+- **12 categories** (Need/Want) plus Income, all editable in Settings: rename, emoji, Need/Want, keywords, hide, add.
+- **Summary panel:** left to spend, safe per day, pace, income/spent/saved with savings %, and Needs/Wants/Saved bars against 50/30/20. Tap through to budgets, groups and categories.
+- **"This month" card:** a donut by category, the top categories, the biggest expense, and the change from last month. A month switcher shows past months.
+- **Budgets:**
+  - per category plus an overall budget, applied from the month you set them;
+  - amber at 80 % and red at 100 %, and the save message warns when a category passes 80 %;
+  - **rollover** per category, on by default for Shopping, Gifts and Travel;
+  - a **50/30/20 helper** that suggests budgets from your income.
+- **Repeating entries:** after saving income, tap **Repeat** and it's added every month on that day, the first time you open the app on or after it. Missed months catch up, and day 31 falls on the last day of short months. Rent and subscriptions work the same way (Settings → Repeating). Each month's entry has a fixed id, so restores never double it.
+- **Editing:** tap an entry to edit its amount, currency, category, note or date, delete it, or make it repeat. Undo after saving or deleting.
+- **Settings:** default currency (asked on first open) and the exchange rate, 50/30/20 targets, Backup/Restore, and an About section with the old M0 checks.
+- **Backups:** now include everything (schema 2). M0 backups and M0 phone data still load, and old entries go under Other. A banner on Today nudges you after 7 days without a backup.
+- **PC import:** reads schema 2 into tables for entries, categories, budgets, repeats and settings.
+- **Tests:** 65 Node tests (parsing, money maths, merging) and 8 Python tests.
+
 ## Planning — 2026-12-06 (design agreed)
 - Repeating entries (DESIGN.md §2.3), moved into M1: salary is added automatically every month on its day, the first time the app is opened on or after that day. Missed months catch up, and day 31 falls on the last day of short months. The same feature covers rent and subscriptions.
 - DESIGN.md updated with your answers: a Today tab; English names; 12 categories (Drinks merged into Food, Education added) marked Need/Want; 50/30/20 bars; rollover in M1; habits default to daily, streak only, starter habit Jogging Sat + Sun afternoon; mood is 5 faces plus optional tags, no note; photos later.

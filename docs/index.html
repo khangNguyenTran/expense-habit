@@ -14,36 +14,25 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header>
-  <h1>KhangJournal <small>M0 test</small></h1>
-</header>
+<main id="view"></main>
 
-<main>
-  <form id="entry" autocomplete="off">
-    <input id="amount" type="text" placeholder="Amount (45k, 1tr2, 4.50)" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-    <select id="currency" aria-label="Currency">
-      <option value="VND">₫</option>
-      <option value="SGD">S$</option>
-    </select>
-    <input id="note" type="text" placeholder="Note (e.g. pho)">
-    <button type="submit">Add</button>
-  </form>
+<nav id="tabs">
+  <button data-action="tab" data-tab="today"><span>🏠</span>Today</button>
+  <button data-action="tab" data-tab="money"><span>💰</span>Money</button>
+  <button data-action="tab" data-tab="habits"><span>✅</span>Habits</button>
+  <button data-action="tab" data-tab="mood"><span>🙂</span>Mood</button>
+  <button data-action="tab" data-tab="settings"><span>⚙️</span>Settings</button>
+</nav>
 
-  <h2>Entries <span id="count"></span></h2>
-  <ul id="list"></ul>
-
-  <div class="actions">
-    <button id="backup" type="button">Backup…</button>
-    <label class="filebtn">Restore…<input id="restore" type="file" accept=".json,application/json"></label>
-  </div>
-
-  <h2>Checks</h2>
-  <dl id="checks"></dl>
-</main>
-
+<dialog id="sheet"></dialog>
+<input id="restore-file" type="file" accept=".json,application/json" hidden>
 <div id="toast" role="status"></div>
-<script src="merge.js"></script>
+
 <script src="parse.js"></script>
+<script src="money.js"></script>
+<script src="merge.js"></script>
+<script src="defaults.js"></script>
+<script src="db.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
