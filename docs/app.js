@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.13";
+const VERSION = "0.3.14";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -114,6 +114,7 @@ function toast(msg, actions = []) {
 function sheet(html, onSubmit) {
   const d = $("#sheet");
   S.daySheet = null;
+  d.classList.remove("frozen");
   // The empty autofocus span takes the dialog's first focus, so opening a sheet doesn't pop up the keyboard.
   d.innerHTML = `<form id="sheet-form" novalidate><span class="nofocus" tabindex="-1" autofocus></span>${html}</form>`;
   const f = d.querySelector("form");
@@ -163,6 +164,8 @@ function render() {
   $("#view").innerHTML = screens[S.tab]();
   updatePreview();
   document.querySelectorAll(".gscroll").forEach((el) => { el.scrollLeft = el.scrollWidth; });
+  // A redraw can replace the focused box without a focusout event, so drop the typing lock here.
+  if (!document.activeElement?.matches?.(MONEY_INPUTS)) document.documentElement.classList.remove("typing");
 }
 
 // Quick entry: one box for "45k pho", a currency chip and Add.
@@ -1649,10 +1652,25 @@ document.addEventListener("submit", (ev) => {
 // can't scroll, and while a dropdown in the sheet is open the sheet itself is frozen too.
 new MutationObserver(() => document.documentElement.classList.toggle("sheet-open", $("#sheet").open))
   .observe($("#sheet"), { attributes: true, attributeFilter: ["open"] });
-document.addEventListener("focusin", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.add("frozen"); });
-document.addEventListener("focusout", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.remove("frozen"); });
+// The same while typing an amount: nothing scrolls until the box loses focus (tap outside or close the keyboard).
+const MONEY_INPUTS = "#qe-text, #rate, #sheet input[name=amount], #sheet input[name=toAmount], #sheet input[name=balance], " +
+  "#sheet input[name=income], #sheet input[name=max]";
+const freezes = (el) => el.matches("#sheet select") || el.matches(MONEY_INPUTS);
+document.addEventListener("focusin", (ev) => {
+  if (!freezes(ev.target)) return;
+  if (ev.target.closest("#sheet")) $("#sheet").classList.add("frozen");
+  else document.documentElement.classList.add("typing");
+});
+document.addEventListener("focusout", (ev) => {
+  if (!freezes(ev.target)) return;
+  $("#sheet").classList.remove("frozen");
+  document.documentElement.classList.remove("typing");
+});
 document.addEventListener("change", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.remove("frozen"); });
-document.addEventListener("touchmove", (ev) => { if ($("#sheet").classList.contains("frozen")) ev.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", (ev) => {
+  const frozen = $("#sheet").classList.contains("frozen") || document.documentElement.classList.contains("typing");
+  if (frozen && !ev.target.closest(".chips")) ev.preventDefault(); // the category chips still swipe sideways
+}, { passive: false });
 
 // Remember which folded sections are open, so a redraw doesn't close them ("toggle" doesn't bubble: capture it).
 document.addEventListener("toggle", (ev) => { if (ev.target.dataset?.fold) S.fold[ev.target.dataset.fold] = ev.target.open; }, true);

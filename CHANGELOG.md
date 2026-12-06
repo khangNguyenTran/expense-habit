@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.14 — 2026-12-06
+- **No scrolling while you type an amount.** This covers the quick-entry box, Amount, Balance, Monthly income, spending limits and the exchange rate. The screen (or the edit window) stays put until you leave the box or close the keyboard. The category chips can still be swiped sideways.
+- **More space at the bottom of every tab**, so the last card clears the tab bar and any message. Edit windows also get more space at the bottom.
+
 ## 0.3.13 — 2026-12-06
 - **Cash and Bank are merged into one wallet, "Wallet" 👛.** This happens once, on your phone.
   - Bank's entries move over, the two balances add up, and Cash ↔ Bank transfers are removed. Totals and spending are unchanged.

@@ -14,7 +14,7 @@ body { font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 .num, .amt { font-variant-numeric: tabular-nums; }
 
 main {
-  padding: calc(env(safe-area-inset-top) + 8px) 16px calc(var(--tabs-h) + env(safe-area-inset-bottom) + 24px);
+  padding: calc(env(safe-area-inset-top) + 8px) 16px calc(var(--tabs-h) + env(safe-area-inset-bottom) + 96px);
   max-width: 640px; margin: 0 auto;
 }
 h1 { font-size: 28px; margin: 8px 0 12px; }
@@ -114,7 +114,7 @@ ul.list li .chev { color: var(--muted); }
 
 /* sheet (bottom dialog) */
 dialog#sheet {
-  border: 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); margin: auto 0 0; width: 100%; max-width: 100%;
+  border: 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 40px); margin: auto 0 0; width: 100%; max-width: 100%;
   border-radius: 16px 16px 0 0; background: var(--card); color: var(--fg); max-height: 90vh; overflow-y: auto;
 }
 dialog#sheet::backdrop { background: rgba(0,0,0,.35); }
@@ -269,3 +269,4 @@ li.armed.to-done .hs-done, li.armed.to-skip .hs-skip { opacity: 1; }
 html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: none; }
 dialog#sheet { overscroll-behavior: contain; }
 dialog#sheet.frozen { overflow: hidden; touch-action: none; }
+html.typing, html.typing body { overflow: hidden; overscroll-behavior: none; }
