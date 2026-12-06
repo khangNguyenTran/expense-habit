@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.1";
+const VERSION = "0.3.2";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -121,7 +121,18 @@ function sheet(html, onSubmit) {
     ev.preventDefault();
     try {
       if ((await onSubmit(new FormData(f))) !== false) { d.close(); render(); }
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      // Shown inside the sheet: a toast would sit behind the open dialog where nobody sees it.
+      let msg = f.querySelector(".sheet-err");
+      if (!msg) {
+        msg = document.createElement("p");
+        msg.className = "sheet-err";
+        const bar = f.querySelector(".sheet-actions");
+        if (bar) bar.before(msg); else f.append(msg);
+      }
+      msg.textContent = err.message;
+      msg.scrollIntoView({ block: "nearest" });
+    }
   };
   if (!d.open) d.showModal();
 }
@@ -132,6 +143,13 @@ function readAmount(raw, currency) {
   const p = Parse.parseAmount(String(raw || "").trim(), currency);
   if (!p || p.amount < 0) throw new Error("Enter an amount, e.g. 45k, 3tr or 4.50");
   return p.currency === currency ? p.amount : Money.convert(p.amount, p.currency, currency, S.settings.rate);
+}
+// Like readAmount, but a leading minus is allowed (a wallet can be overdrawn).
+function readSigned(raw, currency) {
+  const s = String(raw || "").trim();
+  const neg = /^[-−]/.test(s);
+  const v = readAmount(neg ? s.slice(1) : s, currency);
+  return neg ? -v : v;
 }
 
 // ---------- render ----------
@@ -1097,7 +1115,7 @@ function openWalletSheet(id) {
     if (!name) throw new Error("Enter a name");
     const currency = fd.get("currency");
     const raw = String(fd.get("balance") || "0").trim();
-    const want = raw ? readAmount(raw, currency) : 0;
+    const want = raw ? readSigned(raw, currency) : 0;
     // Shift the opening balance so the computed balance becomes what you typed (in the new currency if it changed).
     const base = id ? Money.convert(w.opening || 0, w.currency, currency, S.settings.rate) : 0;
     const nowIn = id ? Money.convert(now, w.currency, currency, S.settings.rate) : 0;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 — 2026-12-06
+- **Fix: saving a wallet did nothing** when its balance was below zero (e.g. spending from Bank before setting its real balance).
+  - The box was pre-filled with a minus amount, which the amount reader rejected.
+  - Negative balances are now accepted.
+- **Fix: errors in an open window were invisible.** They appeared as a message behind the window. Now they show in red inside it, above the buttons.
+
 ## 0.3.1 — 2026-12-06
 - **Swipe left to delete** money entries (everywhere) and mood check-ins (in the day view).
   - A short swipe shows a red Delete button; a long swipe deletes straight away.
