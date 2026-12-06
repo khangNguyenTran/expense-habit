@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -114,7 +114,8 @@ function toast(msg, actions = []) {
 function sheet(html, onSubmit) {
   const d = $("#sheet");
   S.daySheet = null;
-  d.innerHTML = `<form id="sheet-form" novalidate>${html}</form>`;
+  // The empty autofocus span takes the dialog's first focus, so opening a sheet doesn't pop up the keyboard.
+  d.innerHTML = `<form id="sheet-form" novalidate><span class="nofocus" tabindex="-1" autofocus></span>${html}</form>`;
   const f = d.querySelector("form");
   f.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -257,20 +258,37 @@ async function applyRepeats() {
 }
 
 // ---------- shared pieces ----------
+// A row you can swipe left to delete. `kind` says what it removes ("entries" or "moods").
+const swipeRow = (kind, id, action, inner) =>
+  `<li class="tap swipe" data-action="${action}" data-id="${esc(id)}" data-kind="${kind}"><div class="sw">${inner}</div>` +
+  `<button class="swipe-del" data-action="swipe-delete" data-kind="${kind}" data-id="${esc(id)}" tabindex="-1">Delete</button></li>`;
+
 function entryRow(e) {
   if (e.kind === "transfer") {
     const a = wallet(e.walletId), b = wallet(e.toWalletId);
-    return `<li class="tap" data-action="edit-entry" data-id="${esc(e.id)}"><span class="em">⇄</span>
+    return swipeRow("entries", e.id, "edit-entry", `<span class="em">⇄</span>
       <div class="mid"><div>${esc(e.note || "Transfer")}</div><div class="small muted">${esc(a.emoji + " " + a.name)} → ${esc(b.emoji + " " + b.name)}</div></div>
-      <span class="amt">${fmt(e.amount, e.currency)}${e.toCurrency && e.toCurrency !== e.currency ? `<div class="small muted">→ ${fmt(e.toAmount, e.toCurrency)}</div>` : ""}</span></li>`;
+      <span class="amt">${fmt(e.amount, e.currency)}${e.toCurrency && e.toCurrency !== e.currency ? `<div class="small muted">→ ${fmt(e.toAmount, e.toCurrency)}</div>` : ""}</span>`);
   }
   const c = cat(e.categoryId), inc = e.kind === "income";
   const conv = e.currency !== cur() ? " · " + fmt(Money.entryValue(e, cur(), S.settings.rate)) : "";
   const w = liveWallets().length > 1 ? " · " + wallet(e.walletId || defaultWallet()).emoji : "";
-  return `<li class="tap" data-action="edit-entry" data-id="${esc(e.id)}"><span class="em">${esc(c.emoji)}</span>
+  return swipeRow("entries", e.id, "edit-entry", `<span class="em">${esc(c.emoji)}</span>
     <div class="mid"><div>${esc(e.note || c.name)}</div>
     <div class="small muted">${esc(c.name)}${e.repeatId ? " · 🔁" : ""}${w}${conv}</div></div>
-    <span class="amt ${inc ? "in" : ""}">${inc ? "+" : ""}${fmt(e.amount, e.currency)}</span></li>`;
+    <span class="amt ${inc ? "in" : ""}">${inc ? "+" : ""}${fmt(e.amount, e.currency)}</span>`);
+}
+
+// Delete with Undo, for the Delete buttons and for swipes.
+async function removeRecord(store, id) {
+  const r = S[store].get(id);
+  if (!r) return;
+  await save(store, [{ ...r, deleted: true }]);
+  if ($("#sheet").open && !S.daySheet) $("#sheet").close();
+  render(); refreshDay();
+  toast(store === "moods" ? "Check-in deleted" : "Deleted", [{ label: "Undo", fn: async () => {
+    await save(store, [{ ...r, deleted: false }]); render(); refreshDay();
+  } }]);
 }
 function entryDays(list, empty) {
   if (!list.length) return empty ? `<ul class="list"><li class="empty">${empty}</li></ul>` : "";
@@ -663,10 +681,10 @@ function openDaySheet(date) {
   sheet(`<h3>${dayLabel(date, true)}${date === t ? " · today" : ""}</h3>
     <h2>✅ Habits</h2>${hs.length ? `<ul class="list">${habitsHtml}</ul>` : `<p class="small muted">No habits due.</p>`}
     <h2>🙂 Mood</h2>
-    ${moods.length ? `<ul class="list">${moods.map((m) => `<li class="tap" data-action="edit-mood" data-id="${m.id}"><span class="em">${Mood.FACES[m.level - 1]}</span>
-      <div class="mid"><div>${Mood.NAMES[m.level - 1]}${m.time ? ` · ${m.time}` : ""}</div><div class="small muted">${esc(tagLabels(m.tags))}</div></div><span class="chev">›</span></li>`).join("")}</ul>` : ""}
+    ${moods.length ? `<ul class="list">${moods.map((m) => swipeRow("moods", m.id, "edit-mood", `<span class="em">${Mood.FACES[m.level - 1]}</span>
+      <div class="mid"><div>${Mood.NAMES[m.level - 1]}${m.time ? ` · ${m.time}` : ""}</div><div class="small muted">${esc(tagLabels(m.tags))}</div></div><span class="chev">›</span>`)).join("")}</ul>` : ""}
     <div class="small muted">${moods.length ? "Add another check-in" : "Add a check-in for this day"}</div>
-    <div class="facebtns small-faces">${Mood.FACES.map((f, i) => `<button type="button" data-action="mood-add" data-level="${i + 1}" data-date="${date}" aria-label="${Mood.NAMES[i]}"><span>${f}</span></button>`).join("")}</div>
+    <div class="facebtns small-faces ${moods.length ? "picked" : ""}">${Mood.FACES.map((f, i) => `<button type="button" data-action="mood-add" data-level="${i + 1}" data-date="${date}" aria-label="${Mood.NAMES[i]}" class="${moods.at(-1)?.level === i + 1 ? "on" : ""}"><span>${f}</span></button>`).join("")}</div>
     <h2 class="row"><span>💰 Money</span><span class="amt">${spent ? fmt(spent) : ""}</span></h2>
     ${entries.length ? `<ul class="list">${entries.map(entryRow).join("")}</ul>` : `<p class="small muted">Nothing spent.</p>`}
     <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
@@ -692,7 +710,9 @@ function moodCard() {
   const todays = liveMoods().filter((m) => m.date === t).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const last = S.lastMood && S.moods.get(S.lastMood);
   const avg = todays.length ? todays.reduce((s, m) => s + m.level, 0) / todays.length : null;
-  return `<div class="facebtns">${Mood.FACES.map((f, i) => `<button data-action="mood-add" data-level="${i + 1}" data-date="${t}" aria-label="${Mood.NAMES[i]}">
+  // After a check-in the chosen face stays in colour and the others turn grey (still tappable for another check-in).
+  const latest = todays.at(-1)?.level;
+  return `<div class="facebtns ${latest ? "picked" : ""}">${Mood.FACES.map((f, i) => `<button data-action="mood-add" data-level="${i + 1}" data-date="${t}" aria-label="${Mood.NAMES[i]}" class="${latest === i + 1 ? "on" : ""}">
       <span>${f}</span><small>${Mood.NAMES[i]}</small></button>`).join("")}</div>
     ${todays.length ? `<div class="small" style="margin-top:10px">Today: ${todays.map((m) =>
       `<button class="link" data-action="edit-mood" data-id="${m.id}">${Mood.FACES[m.level - 1]} ${m.time}</button>`).join(" · ")}
@@ -1309,13 +1329,8 @@ async function onAction(el) {
       S.lock = { ...S.lock, credId: null }; await DB.setMeta("lock", S.lock);
       $("#sheet").close(); render(); toast("Face ID removed; the passcode still works"); break;
     case "edit-entry": openEntrySheet(id); break;
-    case "delete-entry": {
-      const e = S.entries.get(id);
-      await save("entries", [{ ...e, deleted: true }]);
-      $("#sheet").close(); render();
-      toast("Deleted", [{ label: "Undo", fn: async () => { await save("entries", [{ ...e, deleted: false }]); render(); } }]);
-      break;
-    }
+    case "delete-entry": $("#sheet").close(); await removeRecord("entries", id); break;
+    case "swipe-delete": await removeRecord(el.dataset.kind, id); break;
     case "repeat-entry": $("#sheet").close(); await makeRepeat(S.entries.get(id)); break;
     case "edit-budget": openBudgetSheet(id); break;
     case "clear-budget":
@@ -1381,7 +1396,63 @@ async function onAction(el) {
 
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-action]");
+  // A tap right after a swipe, or on a row whose Delete is showing, only closes the row.
+  const row = ev.target.closest("li.swipe");
+  if (row && !ev.target.closest(".swipe-del") && (row.dataset.swiped || row.classList.contains("open"))) { closeSwipe(); return; }
   if (el) onAction(el).catch((err) => toast(err.message));
+});
+
+// ---------- swipe left to delete ----------
+// Swipe past 44px and Delete shows; swipe past half the row and it deletes at once (with Undo), like iOS Mail.
+const SWIPE_BTN = 88;
+let swipe = null, openRow = null;
+function closeSwipe(except) {
+  if (openRow && openRow !== except) {
+    openRow.classList.remove("open");
+    openRow.querySelector(".sw").style.transform = "";
+  }
+  if (openRow !== except) openRow = null;
+}
+document.addEventListener("touchstart", (ev) => {
+  const li = ev.target.closest("li.swipe");
+  closeSwipe(li);
+  if (!li || ev.target.closest(".swipe-del")) { swipe = null; return; }
+  const t = ev.touches[0];
+  swipe = { li, row: li.querySelector(".sw"), x0: t.clientX, y0: t.clientY, dx: 0,
+    base: li.classList.contains("open") ? -SWIPE_BTN : 0, active: false };
+}, { passive: true });
+document.addEventListener("touchmove", (ev) => {
+  if (!swipe) return;
+  const t = ev.touches[0], dx = t.clientX - swipe.x0, dy = t.clientY - swipe.y0;
+  if (!swipe.active) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (Math.abs(dy) > Math.abs(dx) || (dx > 0 && !swipe.base)) { swipe = null; return; } // scrolling, or a right swipe
+    swipe.active = true;
+    swipe.row.style.transition = "none";
+  }
+  ev.preventDefault();
+  swipe.dx = Math.min(0, swipe.base + dx);
+  swipe.row.style.transform = `translateX(${swipe.dx}px)`;
+}, { passive: false });
+document.addEventListener("touchend", () => {
+  if (!swipe) return;
+  const { li, row, dx, active } = swipe;
+  swipe = null;
+  if (!active) return;
+  row.style.transition = "";
+  li.dataset.swiped = "1";
+  setTimeout(() => delete li.dataset.swiped, 350);
+  if (dx < -li.offsetWidth * 0.5) {
+    row.style.transform = `translateX(${-li.offsetWidth}px)`;
+    setTimeout(() => removeRecord(li.dataset.kind, li.dataset.id).catch((err) => toast(err.message)), 180);
+  } else if (dx < -44) {
+    row.style.transform = `translateX(${-SWIPE_BTN}px)`;
+    li.classList.add("open");
+    openRow = li;
+  } else {
+    row.style.transform = "";
+    li.classList.remove("open");
+  }
 });
 document.addEventListener("submit", (ev) => {
   if (ev.target.dataset.form === "qe") { ev.preventDefault(); submitQuick().catch((err) => toast(err.message)); }

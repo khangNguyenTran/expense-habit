@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — 2026-12-06
+- **Swipe left to delete** money entries (everywhere) and mood check-ins (in the day view).
+  - A short swipe shows a red Delete button; a long swipe deletes straight away.
+  - Undo is in the message.
+  - Scrolling isn't mistaken for a swipe, and tapping an open row just closes it.
+  - Habits aren't swipeable on purpose, since deleting one erases its history.
+- **No keyboard when you open an item:** sheets open with nothing focused, so the keyboard only appears when you tap a field.
+- **Mood faces:** after a check-in, the face you picked stays in colour and the others turn grey.
+
 ## 0.3.0 — 2026-12-06 (extras, phone first)
 - **Category detected automatically.** Saving never asks you to pick one. The app guesses in this order:
   1. the same note used before;

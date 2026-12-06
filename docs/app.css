@@ -218,3 +218,15 @@ ul.list li .amt .small { text-align: right; }
 .lockbox h3 { margin: 0 0 20px; font-size: 20px; }
 #lock-code { text-align: center; font-size: 22px; letter-spacing: 6px; }
 #lock-code::placeholder { letter-spacing: normal; font-size: 17px; }
+
+/* swipe left to delete */
+ul.list li.swipe { padding: 0; position: relative; overflow: hidden; display: block; }
+li.swipe .sw { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 48px; background: var(--card);
+  position: relative; z-index: 1; transition: transform .2s ease; }
+li.swipe .swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; border: 0; background: var(--bad); color: #fff; font-weight: 600; }
+.nofocus { position: absolute; width: 0; height: 0; outline: none; }
+
+/* mood faces after a check-in: the chosen one in colour, the rest grey */
+.facebtns.picked button span { filter: grayscale(1); opacity: .35; transition: .2s; }
+.facebtns.picked button.on span { filter: none; opacity: 1; transform: scale(1.12); }
+.facebtns.picked button.on small { color: var(--fg); font-weight: 600; }
