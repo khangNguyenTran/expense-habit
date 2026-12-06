@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3 — 2026-12-07
+- **New app icon:** your "B5 · Wink grin" design (a coin, a winking face and a tick).
+  - The white corners are filled with the icon's cream, so iPhone's own rounding looks clean.
+  - Sizes made: 180 (home screen), 192 and 512.
+  - The full-size copy is `icon.png`.
+  - The launch screen background is cream to match.
+
 ## 0.4.2 — 2026-12-07
 - **Help for the Automatic limit:** a "ⓘ Help" button in Daily & weekly limits opens an explanation inside the window (what you've typed is kept). It has:
   - the 4 steps;
