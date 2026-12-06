@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -10,7 +10,8 @@ const uuid = () => crypto.randomUUID();
 
 const S = {
   entries: new Map(), categories: new Map(), budgets: new Map(), repeats: new Map(), settings: null,
-  habits: new Map(), habitlogs: new Map(), moods: new Map(),
+  habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(),
+  hist: null, lock: null, lockedAt: null, hiddenAt: null,
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid" },
   calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()) },
@@ -135,6 +136,10 @@ function readAmount(raw, currency) {
 // ---------- render ----------
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
+  const all = [...S.entries.values()];
+  S.hist = Parse.buildHistory(all);
+  const daily = Money.dailyByCategory(all, cur(), S.settings.rate);
+  Habits.useSpending((catId, d) => daily.get(catId + "@" + d) || 0);
   const screens = { today: renderToday, money: renderMoney, habits: renderHabits, mood: renderMood, settings: renderSettings };
   $("#view").innerHTML = screens[S.tab]();
   updatePreview();
@@ -158,8 +163,9 @@ function draftParse() {
   if (!input) return null;
   const p = Parse.parseEntry(input.value, cur());
   if (!p) return null;
-  const guess = Parse.guessCategory(p.note, cats());
-  return { ...p, guess, catId: S.draft.catId || (p.income ? "income" : guess) };
+  const guess = p.income ? "income" : Parse.guessCategory(p.note, cats(), S.hist);
+  const walletId = S.draft.walletId || (p.wallet && Parse.walletFor(p.wallet, liveWallets())) || defaultWallet();
+  return { ...p, guess, walletId, unsure: !S.draft.catId && !guess, catId: S.draft.catId || guess || "other" };
 }
 function updatePreview() {
   const box = $("#qe-preview");
@@ -173,22 +179,25 @@ function updatePreview() {
   const c = d.catId ? cat(d.catId) : null;
   const inc = d.catId === "income";
   box.innerHTML = `<div><b class="amt">${inc ? "+" : ""}${fmt(d.amount, d.currency)}</b> · ` +
-    `${c ? esc(c.emoji + " " + c.name) : '<span class="muted">pick a category</span>'} · ` +
-    `${d.dayOffset ? "yesterday" : "today"}${d.note ? " · " + esc(d.note) : ""}</div>` +
+    `${esc(c.emoji + " " + c.name)}${d.unsure ? ' <span class="muted">(not sure: tap one below)</span>' : ""} · ` +
+    `${d.dayOffset ? "yesterday" : "today"}${d.note ? " · " + esc(d.note) : ""}` +
+    `${liveWallets().length > 1 ? " · " + esc(wallet(d.walletId).emoji + " " + wallet(d.walletId).name) : ""}</div>` +
     `<div class="chips">${cats((x) => !x.hidden).map((x) =>
       `<button type="button" class="chip ${x.id === d.catId ? "on" : ""}" data-action="qe-cat" data-id="${x.id}">` +
-      `${esc(x.emoji)} ${esc(x.name)}</button>`).join("")}</div>`;
+      `${esc(x.emoji)} ${esc(x.name)}</button>`).join("")}</div>` +
+    (liveWallets().length > 1 ? `<div class="chips">${liveWallets().map((w) =>
+      `<button type="button" class="chip small-chip ${w.id === d.walletId ? "on" : ""}" data-action="qe-wallet" data-id="${w.id}">` +
+      `${esc(w.emoji)} ${esc(w.name)}</button>`).join("")}</div>` : "");
 }
 
 async function submitQuick() {
   const d = draftParse();
   if (!d) { toast("Type an amount first, e.g. 45k pho"); return; }
-  if (!d.catId) { toast("Pick a category below"); return; }
   if (S.draft.catId && d.note && S.draft.catId !== d.guess) await learn(d.note, S.draft.catId);
   const [e] = await save("entries", [{
     id: uuid(), created_at: nowIso(), date: Money.addDays(today(), d.dayOffset),
     amount: d.amount, currency: d.currency, rate: S.settings.rate, note: d.note,
-    categoryId: d.catId, kind: d.catId === "income" ? "income" : "expense",
+    categoryId: d.catId, kind: d.catId === "income" ? "income" : "expense", walletId: d.walletId,
   }]);
   S.draft = { catId: null };
   render();
@@ -249,11 +258,18 @@ async function applyRepeats() {
 
 // ---------- shared pieces ----------
 function entryRow(e) {
+  if (e.kind === "transfer") {
+    const a = wallet(e.walletId), b = wallet(e.toWalletId);
+    return `<li class="tap" data-action="edit-entry" data-id="${esc(e.id)}"><span class="em">⇄</span>
+      <div class="mid"><div>${esc(e.note || "Transfer")}</div><div class="small muted">${esc(a.emoji + " " + a.name)} → ${esc(b.emoji + " " + b.name)}</div></div>
+      <span class="amt">${fmt(e.amount, e.currency)}${e.toCurrency && e.toCurrency !== e.currency ? `<div class="small muted">→ ${fmt(e.toAmount, e.toCurrency)}</div>` : ""}</span></li>`;
+  }
   const c = cat(e.categoryId), inc = e.kind === "income";
   const conv = e.currency !== cur() ? " · " + fmt(Money.entryValue(e, cur(), S.settings.rate)) : "";
+  const w = liveWallets().length > 1 ? " · " + wallet(e.walletId || defaultWallet()).emoji : "";
   return `<li class="tap" data-action="edit-entry" data-id="${esc(e.id)}"><span class="em">${esc(c.emoji)}</span>
     <div class="mid"><div>${esc(e.note || c.name)}</div>
-    <div class="small muted">${esc(c.name)}${e.repeatId ? " · 🔁" : ""}${conv}</div></div>
+    <div class="small muted">${esc(c.name)}${e.repeatId ? " · 🔁" : ""}${w}${conv}</div></div>
     <span class="amt ${inc ? "in" : ""}">${inc ? "+" : ""}${fmt(e.amount, e.currency)}</span></li>`;
 }
 function entryDays(list, empty) {
@@ -265,7 +281,7 @@ function entryDays(list, empty) {
     by.get(e.date).push(e);
   }
   return [...by].map(([d, es]) => {
-    const spent = es.filter((e) => e.kind !== "income").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
+    const spent = es.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
     return `<h2 class="row"><span>${dayLabel(d)}</span><span class="amt">${spent ? fmt(spent) : ""}</span></h2>
       <ul class="list">${es.map(entryRow).join("")}</ul>`;
   }).join("");
@@ -317,6 +333,7 @@ function renderMoney() {
     ${summaryCard(s)}
     ${isNow ? quickEntry() + entryDays(todays) : ""}
     ${monthCard(m, c)}
+    ${walletsCard()}
     ${entryDays(isNow ? earlier : inMonth, inMonth.length ? "" : isNow ? "No entries yet this month. Try typing <b>45k pho</b> above." : "No entries this month.")}
     ${spendingGrid()}`;
 }
@@ -467,7 +484,8 @@ const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TIMES = { morning: "Morning", afternoon: "Afternoon", evening: "Evening", anytime: "Anytime" };
 function schedule(h) {
   const when = { daily: "Every day", days: (h.days || []).sort().map((d) => WD[d - 1]).join(" · "),
-    weekly: `${h.perWeek}× a week`, count: `${h.target} a day`, quit: "Quit" }[h.type];
+    weekly: `${h.perWeek}× a week`, count: `${h.target} a day`, quit: "Quit",
+    money: h.max ? `${cat(h.categoryId).name} under ${short(h.max)} a day` : `No ${cat(h.categoryId).name} spending` }[h.type];
   return when + (h.timeOfDay && h.timeOfDay !== "anytime" ? " · " + TIMES[h.timeOfDay].toLowerCase() : "");
 }
 const scoreClass = (v) => (v === null ? "off" : v >= 1 ? "l4" : v > 0.66 ? "l3" : v > 0.33 ? "l2" : v > 0 ? "l1" : "l0");
@@ -489,6 +507,11 @@ function habitRow(h, d = today()) {
   if (h.type === "count") info = `${l?.count || 0} / ${h.target} today`;
   if (h.type === "weekly") info = `${Habits.doneInWeek(h, S.habitlogs, Habits.weekStart(d), t)} / ${h.perWeek} this week`;
   if (h.type === "quit") info = st.s === "slip" ? "Slipped today · tap ❌ to undo" : "Clean today · tap if you slipped";
+  if (h.type === "money") {
+    const spentToday = liveEntries().filter((e) => e.kind === "expense" && e.categoryId === h.categoryId && e.date === d)
+      .reduce((a, e) => a + Money.entryValue(e, cur(), S.settings.rate), 0);
+    info = `${cat(h.categoryId).name} ${d === t ? "today" : ""}: ${short(spentToday)}${h.max ? " of " + short(h.max) : ""} · ticks itself`;
+  }
   if (st.s === "skip") info = "Skipped today";
   const sk = Habits.streak(h, S.habitlogs, t);
   return `<li><button class="hcheck" data-action="habit-tap" data-id="${h.id}" data-date="${d}" aria-label="Tick ${esc(h.name)}">${icon}</button>
@@ -502,6 +525,7 @@ async function setLog(h, date, status, count = 0) {
   await save("habitlogs", [{ id: Habits.logKey(h.id, date), habitId: h.id, date, status: status || null, count, deleted: clear }]);
 }
 async function habitTap(h, date) {
+  if (h.type === "money") { toast(`${h.name} ticks itself from your ${cat(h.categoryId).name} spending`); return; }
   const l = Habits.logOf(S.habitlogs, h, date);
   if (h.type === "count") {
     const c = (l?.count || 0) + 1;
@@ -563,6 +587,7 @@ function renderHabitDetail(id) {
       <div><b>${pct(Habits.completion(h, logs, t.slice(0, 8) + "01", t))}</b><span>this month</span></div>
       <div><b>${pct(Habits.completion(h, logs, t.slice(0, 5) + "01-01", t))}</b><span>this year</span></div></section>
     ${Habits.isDue(h, t) && !h.archived ? `<ul class="list">${habitRow(h)}</ul>` : ""}
+    ${h.type !== "money" ? habitSpendLine(h) : ""}
     ${calSwitch("habits")}
     <section class="card">${S.cal.habits === "grid" ? grid(cell)
       : monthCal("habits", (d) => { const c = cell(d); return { cls: c, inner: c === "l4" ? "<em>✓</em>" : "" }; })}
@@ -582,7 +607,11 @@ function openHabitSheet(id) {
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(h.name)}" placeholder="e.g. Read, Drink water"></label></div>
     <label class="field"><span>Repeat</span><select name="type">
       ${opt("daily", "Every day", h.type)}${opt("days", "Specific days", h.type)}${opt("weekly", "Some times a week", h.type)}
-      ${opt("count", "A number each day (e.g. 8 glasses)", h.type)}${opt("quit", "Quit something (counts clean days)", h.type)}</select></label>
+      ${opt("count", "A number each day (e.g. 8 glasses)", h.type)}${opt("quit", "Quit something (counts clean days)", h.type)}
+      ${opt("money", "Spending limit (ticks itself from Money)", h.type)}</select></label>
+    <div data-show="money"><label class="field"><span>Category</span><select name="categoryId">${cats((c) => c.group !== "income" && !c.hidden)
+      .map((c) => `<option value="${c.id}" ${c.id === (h.categoryId || "food") ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("")}</select></label>
+      <label class="field"><span>Done on days you spend at most (0 = nothing at all)</span><input name="max" value="${h.max ? plainAmount(h.max, cur()) : "0"}" autocapitalize="off"></label></div>
     <div data-show="days" class="chips wrap" style="margin:-4px 0 10px">${dayChips}</div>
     <label class="field" data-show="weekly"><span>Times per week</span><input name="perWeek" inputmode="numeric" value="${h.perWeek || 3}"></label>
     <label class="field" data-show="count"><span>Target per day</span><input name="target" inputmode="numeric" value="${h.target || 8}"></label>
@@ -599,7 +628,9 @@ function openHabitSheet(id) {
     const perWeek = Math.round(Number(fd.get("perWeek"))), target = Math.round(Number(fd.get("target")));
     if (type === "weekly" && !(perWeek >= 1 && perWeek <= 7)) throw new Error("Times per week: 1 to 7");
     if (type === "count" && !(target >= 1)) throw new Error("Enter a target");
+    const max = type === "money" ? readAmount(fd.get("max") || "0", cur()) : 0;
     await save("habits", [{ ...h, id: h.id || uuid(), emoji: String(fd.get("emoji")).trim() || "✅", name, type, days,
+      categoryId: type === "money" ? fd.get("categoryId") : h.categoryId, max,
       perWeek: perWeek || 3, target: target || 1, timeOfDay: fd.get("timeOfDay"), start: fd.get("start") || today(),
       archived: fd.get("archived") === "on", order: h.order ?? liveHabits(true).length }]);
   });
@@ -622,12 +653,13 @@ function openDaySheet(date) {
         <span class="num">${l?.count || 0} / ${h.target}</span>
         <button type="button" class="chip" data-action="day-count" data-id="${h.id}" data-date="${date}" data-d="1">＋</button>`;
     } else if (h.type === "quit") ctl = b("slip", st === "slip" ? "❌ Slipped" : "Slipped?") + b("skip", "Skip");
+    else if (h.type === "money") ctl = `<span class="small">${st === "slip" ? "❌ over" : st === "skip" ? "" : "✅ under"}</span>` + b("skip", "Skip");
     else ctl = b("done", "✅ Done") + b("skip", "⏭️ Skip");
     return `<li><span class="em">${esc(h.emoji)}</span><div class="mid">${esc(h.name)}</div><div class="dayctl">${ctl}</div></li>`;
   }).join("");
   const moods = liveMoods().filter((m) => m.date === date).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const entries = liveEntries().filter((e) => e.date === date);
-  const spent = entries.filter((e) => e.kind !== "income").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
+  const spent = entries.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
   sheet(`<h3>${dayLabel(date, true)}${date === t ? " · today" : ""}</h3>
     <h2>✅ Habits</h2>${hs.length ? `<ul class="list">${habitsHtml}</ul>` : `<p class="small muted">No habits due.</p>`}
     <h2>🙂 Mood</h2>
@@ -691,7 +723,11 @@ function insightsCard(ins) {
   const wd = ins.byWeekday.map((v, i) => (v === null ? "" : hbar(WD[i], v, 5, "m" + Math.round(v), v.toFixed(1)))).join("");
   const rel = [...ins.habits.map((x) => ({ label: `${x.habit.emoji} ${x.habit.name} days`, ...x })),
     ...ins.tags.map((x) => ({ label: x.tag.label, ...x }))].slice(0, 8);
+  const byMood = Mood.spendingByMood(liveMoods(), dailySpent());
+  const maxS = Math.max(1, ...byMood.filter((v) => v !== null));
+  const spendRows = byMood.map((v, i) => (v === null ? "" : hbar(Mood.FACES[i], v, maxS, "m" + (i + 1), short(v)))).reverse().join("");
   return `<h2>Insights</h2><section class="card small">
+    ${spendRows ? `<div class="muted" style="margin:0 0 4px">Average spent per day, by mood</div><div class="hbar-wide">${spendRows}</div><hr>` : ""}
     <div class="row"><span>Last 30 days (${ins.days30} days)</span><b>${Mood.FACES[Math.round(ins.avg30) - 1]} ${ins.avg30.toFixed(1)} / 5</b></div>
     <div class="muted" style="margin:10px 0 4px">Days per mood</div>${counts}
     <div class="muted" style="margin:12px 0 4px">By weekday</div>${wd}
@@ -730,7 +766,7 @@ function spendingGrid() {
   const t = today(), from = Money.addDays(Habits.weekStart(t), -7 * (GRID_WEEKS - 1));
   const daily = new Map();
   for (const e of liveEntries()) {
-    if (e.kind === "income" || e.date < from || e.date > t) continue;
+    if (e.kind !== "expense" || e.date < from || e.date > t) continue;
     daily.set(e.date, (daily.get(e.date) || 0) + Money.entryValue(e, cur(), S.settings.rate));
   }
   if (!daily.size) return "";
@@ -767,6 +803,13 @@ function renderSettings() {
       <span class="amt ${r.kind === "income" ? "in" : ""}">${r.kind === "income" ? "+" : ""}${short(r.amount, r.currency)}</span></li>`).join("")
       : `<li class="empty small">Nothing yet. Save your salary and tap Repeat, or add one here.</li>`}
       <li class="tap" data-action="edit-repeat" data-id=""><span class="em">＋</span><div class="mid link">Add repeating entry</div></li></ul>
+    <h2>Wallets</h2><ul class="list">${liveWallets(true).map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}">
+      <span class="em">${esc(w.emoji)}</span><div class="mid"><div>${esc(w.name)}${w.archived ? ' <span class="small muted">(archived)</span>' : ""}</div>
+      <div class="small muted">${w.currency}${w.id === defaultWallet() ? " · default for new entries" : ""}</div></div><span class="chev">›</span></li>`).join("")}
+      <li class="tap" data-action="edit-wallet" data-id=""><span class="em">＋</span><div class="mid link">Add wallet</div></li></ul>
+    <p class="small muted" style="margin:-6px 4px 12px">Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>.</p>
+    <h2>Privacy</h2><ul class="list"><li class="tap" data-action="lock-settings"><span class="em">🔒</span>
+      <div class="mid"><div>App lock</div><div class="small muted">${S.lock ? "On: passcode" + (S.lock.credId ? " + Face ID" : "") : "Off"}</div></div><span class="chev">›</span></li></ul>
     <h2>Habits</h2><ul class="list">${liveHabits(true).map((h) => `<li class="tap" data-action="edit-habit" data-id="${h.id}">
       <span class="em">${esc(h.emoji)}</span><div class="mid"><div>${esc(h.name)}${h.archived ? ' <span class="small muted">(archived)</span>' : ""}</div>
       <div class="small muted">${schedule(h)}</div></div><span class="chev">›</span></li>`).join("")}
@@ -778,7 +821,8 @@ function renderSettings() {
       <p class="small muted">Back up, then choose Save to Files → iCloud Drive → KhangJournal → Data.
         Restore only adds what's missing; it never erases anything.</p>
       <div style="display:flex;gap:8px"><button class="btn" data-action="backup" style="flex:1">Backup…</button>
-        <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div></section>
+        <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div>
+      <button class="link small" data-action="export-csv" style="margin-top:12px">Export CSV for Excel or Sheets…</button></section>
     <h2>About</h2><section class="card small">
       <div class="row"><span>Version</span><span>${VERSION}</span></div>
       <div class="row"><span>Opened from home screen</span><span>${standalone ? "yes" : "no: Share → Add to Home Screen"}</span></div>
@@ -791,6 +835,7 @@ function renderSettings() {
 function openEntrySheet(id) {
   const e = S.entries.get(id);
   if (!e) return;
+  if (e.kind === "transfer") return openTransferSheet(id);
   const opts = cats((c) => !c.hidden || c.id === e.categoryId)
     .map((c) => `<option value="${c.id}" ${c.id === e.categoryId ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("");
   sheet(`<h3>Edit entry</h3>
@@ -801,6 +846,7 @@ function openEntrySheet(id) {
         <option value="SGD" ${e.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
     <label class="field"><span>Category</span><select name="categoryId">${opts}</select></label>
     <label class="field"><span>Note</span><input name="note" value="${esc(e.note)}"></label>
+    ${walletSelect("walletId", e.walletId || defaultWallet())}
     <label class="field"><span>Date</span><input type="date" name="date" value="${e.date}"></label>
     ${e.repeatId ? `<p class="small muted">🔁 Added by a repeating entry. Editing this month doesn't change the repeat.</p>`
       : `<button type="button" class="link" data-action="repeat-entry" data-id="${esc(e.id)}" style="margin:0 0 8px">🔁 Repeat this every month</button>`}
@@ -811,7 +857,8 @@ function openEntrySheet(id) {
     if (!p || p.amount <= 0) throw new Error("Enter an amount");
     const categoryId = fd.get("categoryId");
     await save("entries", [{ ...e, amount: p.amount, currency: p.currency, categoryId,
-      kind: categoryId === "income" ? "income" : "expense", note: String(fd.get("note")).trim(), date: fd.get("date") || e.date }]);
+      kind: categoryId === "income" ? "income" : "expense", note: String(fd.get("note")).trim(), date: fd.get("date") || e.date,
+      walletId: fd.get("walletId") || e.walletId }]);
   });
 }
 
@@ -977,6 +1024,251 @@ async function restore(file) {
   toast(n ? `Restored ${n} new or updated records` : "Nothing new in that backup");
 }
 
+// ---------- wallets and transfers ----------
+const liveWallets = (withArchived) => [...S.wallets.values()]
+  .filter((w) => !w.deleted && (withArchived || !w.archived))
+  .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const defaultWallet = () => {
+  const d = S.settings?.defaultWallet;
+  return d && S.wallets.get(d) && !S.wallets.get(d).deleted ? d : liveWallets()[0]?.id || "cash";
+};
+const wallet = (id) => S.wallets.get(id) || { id, emoji: "👛", name: "Wallet", currency: cur() };
+function walletSelect(name, selected, label = "Wallet") {
+  const ws = liveWallets(true).filter((w) => !w.archived || w.id === selected);
+  if (ws.length < 2 && name === "walletId") return "";
+  return `<label class="field"><span>${label}</span><select name="${name}">${ws.map((w) =>
+    `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(w.emoji + " " + w.name)} (${w.currency})</option>`).join("")}</select></label>`;
+}
+// Once only: Cash and Bank in the default currency.
+async function ensureWallets() {
+  if (await DB.getMeta("seeded_wallets")) return;
+  if (!liveWallets(true).length) await save("wallets", Defaults.starterWallets(cur()));
+  if (!S.settings.defaultWallet) await saveSettings({ defaultWallet: "cash" });
+  await DB.setMeta("seeded_wallets", true);
+}
+const balances = () => Money.walletBalances([...S.wallets.values()], [...S.entries.values()], S.settings.rate, defaultWallet());
+
+function walletsCard() {
+  const ws = liveWallets();
+  if (!ws.length) return "";
+  const bal = balances();
+  const total = ws.reduce((s, w) => s + Money.convert(bal.get(w.id) || 0, w.currency, cur(), S.settings.rate), 0);
+  return `<h2 class="row"><span>Wallets</span><span class="amt">${fmt(total)}</span></h2>
+    <ul class="list">${ws.map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}"><span class="em">${esc(w.emoji)}</span>
+      <div class="mid">${esc(w.name)}</div><span class="amt ${(bal.get(w.id) || 0) < 0 ? "neg" : ""}">${fmt(bal.get(w.id) || 0, w.currency)}</span></li>`).join("")}
+      <li class="tap" data-action="transfer"><span class="em">⇄</span><div class="mid link">Move money between wallets</div></li></ul>`;
+}
+
+function openWalletSheet(id) {
+  const w = id ? S.wallets.get(id) : { id: "", emoji: "👛", name: "", currency: cur(), opening: 0, archived: false };
+  const now = id ? balances().get(id) || 0 : 0;
+  sheet(`<h3>${id ? "Wallet" : "New wallet"}</h3>
+    <div style="display:flex;gap:8px"><label class="field" style="width:76px"><span>Emoji</span><input name="emoji" value="${esc(w.emoji)}"></label>
+      <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(w.name)}" placeholder="e.g. MoMo, Card, SGD cash"></label></div>
+    <label class="field"><span>Currency</span><select name="currency">
+      <option value="VND" ${w.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${w.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label>
+    <label class="field"><span>Balance right now</span><input name="balance" value="${plainAmount(now, w.currency)}" autocapitalize="off"></label>
+    <p class="small muted">Enter what's really in it today; the app takes it from there. Change it any time to correct the balance.</p>
+    <label class="check"><input type="checkbox" name="isDefault" ${w.id && w.id === defaultWallet() ? "checked" : ""}> Default for new entries</label>
+    ${id ? `<label class="check"><input type="checkbox" name="archived" ${w.archived ? "checked" : ""}> Archive (hide it; old entries keep it)</label>` : ""}
+    ${actions(id && id !== defaultWallet() ? `<button type="button" class="btn danger" data-action="delete-wallet" data-id="${id}">Delete</button>` : "")}`,
+  async (fd) => {
+    const name = String(fd.get("name")).trim();
+    if (!name) throw new Error("Enter a name");
+    const currency = fd.get("currency");
+    const raw = String(fd.get("balance") || "0").trim();
+    const want = raw ? readAmount(raw, currency) : 0;
+    // Shift the opening balance so the computed balance becomes what you typed (in the new currency if it changed).
+    const base = id ? Money.convert(w.opening || 0, w.currency, currency, S.settings.rate) : 0;
+    const nowIn = id ? Money.convert(now, w.currency, currency, S.settings.rate) : 0;
+    const [saved] = await save("wallets", [{ ...w, id: w.id || uuid(), emoji: String(fd.get("emoji")).trim() || "👛", name, currency,
+      opening: Math.round((base + (want - nowIn)) * 100) / 100, archived: fd.get("archived") === "on", order: w.order ?? liveWallets(true).length }]);
+    if (fd.get("isDefault") === "on" && saved.id !== defaultWallet()) await saveSettings({ defaultWallet: saved.id });
+  });
+}
+
+function openTransferSheet(id) {
+  const e = id ? S.entries.get(id) : null;
+  const ws = liveWallets();
+  if (!e && ws.length < 2) { toast("Add a second wallet first: Settings → Wallets"); return; }
+  const from = e?.walletId || ws[0].id, to = e?.toWalletId || ws.find((w) => w.id !== from).id;
+  sheet(`<h3>${e ? "Transfer" : "Move money"}</h3>
+    ${walletSelect("from", from, "From")}${walletSelect("to", to, "To")}
+    <label class="field"><span>Amount taken out</span><input name="amount" value="${e ? plainAmount(e.amount, e.currency) : ""}" placeholder="e.g. 5tr" autocapitalize="off"></label>
+    <label class="field"><span>Amount received, if the currency differs (empty = converted at your rate)</span>
+      <input name="toAmount" value="${e && e.toCurrency !== e.currency ? plainAmount(e.toAmount, e.toCurrency) : ""}" autocapitalize="off"></label>
+    <label class="field"><span>Note</span><input name="note" value="${esc(e?.note || "")}" placeholder="e.g. ATM, changed money"></label>
+    <label class="field"><span>Date</span><input type="date" name="date" value="${e?.date || today()}"></label>
+    <p class="small muted">Moving money isn't spending: it doesn't touch budgets or totals.</p>
+    ${actions(e ? `<button type="button" class="btn danger" data-action="delete-entry" data-id="${esc(e.id)}">Delete</button>` : "")}`,
+  async (fd) => {
+    const a = S.wallets.get(fd.get("from")), b = S.wallets.get(fd.get("to"));
+    if (a.id === b.id) throw new Error("Pick two different wallets");
+    const amount = readAmount(fd.get("amount"), a.currency);
+    if (!amount) throw new Error("Enter an amount");
+    const raw = String(fd.get("toAmount") || "").trim();
+    const toAmount = b.currency === a.currency ? amount
+      : raw ? readAmount(raw, b.currency) : Math.round(Money.convert(amount, a.currency, b.currency, S.settings.rate) * 100) / 100;
+    await save("entries", [{ ...(e || { id: uuid(), created_at: nowIso() }), kind: "transfer", categoryId: null,
+      amount, currency: a.currency, rate: S.settings.rate, walletId: a.id, toWalletId: b.id, toAmount, toCurrency: b.currency,
+      note: String(fd.get("note")).trim(), date: fd.get("date") || today() }]);
+  });
+}
+
+// ---------- spending next to habits and mood ----------
+function dailySpent() {
+  const out = new Map();
+  for (const e of liveEntries()) {
+    if (e.kind !== "expense") continue;
+    out.set(e.date, (out.get(e.date) || 0) + Money.entryValue(e, cur(), S.settings.rate));
+  }
+  return out;
+}
+function habitSpendLine(h) {
+  const t = today(), daily = dailySpent(), yes = [], no = [];
+  for (let i = 1; i <= 90; i++) {
+    const d = Money.addDays(t, -i);
+    if (d < h.start) break;
+    const s = Habits.dayState(h, S.habitlogs, d, t).s;
+    if (s === "done") yes.push(daily.get(d) || 0);
+    else if (s === "missed" || s === "slip") no.push(daily.get(d) || 0);
+  }
+  if (yes.length < 3 || no.length < 3) return "";
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  return `<section class="card small"><div class="row"><span>💰 Spent on days you did it</span><b class="amt">${short(avg(yes))} a day</b></div>
+    <div class="row muted"><span>Days you missed it</span><span class="amt">${short(avg(no))} a day</span></div></section>`;
+}
+
+// ---------- CSV export ----------
+const csvCell = (v) => { const s = String(v ?? ""); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCsv = (rows) => "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n"); // BOM so Excel reads Vietnamese
+async function shareFiles(files) {
+  if (navigator.canShare?.({ files })) return navigator.share({ files });
+  for (const f of files) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(f);
+    a.download = f.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+}
+async function exportCsv() {
+  const rate = S.settings.rate, t = today();
+  const money = [["Date", "Type", "Category", "Need/Want", "Note", "Amount", "Currency", `Amount in ${cur()}`, "Wallet", "To wallet", "Received", "Received currency"]];
+  for (const e of liveEntries().sort((a, b) => a.date.localeCompare(b.date))) {
+    const tr = e.kind === "transfer", c = cat(e.categoryId);
+    money.push([e.date, e.kind, tr ? "" : c.name, tr ? "" : c.group, e.note || "", e.amount, e.currency,
+      tr ? "" : Math.round(Money.entryValue(e, cur(), rate) * 100) / 100, wallet(e.walletId || defaultWallet()).name,
+      tr ? wallet(e.toWalletId).name : "", tr ? e.toAmount : "", tr ? e.toCurrency : ""]);
+  }
+  const hs = liveHabits(true), moods = liveMoods(), avgs = Mood.dayAverages(moods);
+  const dates = new Set([...avgs.keys(), ...[...S.habitlogs.values()].filter((l) => !l.deleted).map((l) => l.date)]);
+  const days = [["Date", "Mood (1-5)", "Mood tags", ...hs.map((h) => h.name)]];
+  for (const d of [...dates].sort()) {
+    const tags = new Set(moods.filter((m) => m.date === d).flatMap((m) => m.tags || []));
+    days.push([d, avgs.has(d) ? Math.round(avgs.get(d) * 10) / 10 : "", tagLabels([...tags]),
+      ...hs.map((h) => { const s = Habits.dayState(h, S.habitlogs, d, t).s; return s === "off" || s === "future" ? "" : s; })]);
+  }
+  try {
+    await shareFiles([new File([toCsv(money)], `KhangJournal-money-${t}.csv`, { type: "text/csv" }),
+      new File([toCsv(days)], `KhangJournal-days-${t}.csv`, { type: "text/csv" })]);
+    toast("CSV ready: money and days");
+  } catch (err) {
+    if (err.name !== "AbortError") toast("Export failed: " + err.message);
+  }
+}
+
+// ---------- app lock ----------
+// The lock lives in this phone's local settings, not in backups, so a restore never locks you out.
+// It hides the app from someone holding the phone; the stored data itself is not encrypted.
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function hashCode(code, salt) {
+  return b64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + code)));
+}
+let lockFails = 0, lockUntil = 0;
+function showLock() {
+  if ($("#sheet").open) $("#sheet").close();
+  const el = $("#lock");
+  el.innerHTML = `<div class="lockbox"><div class="lockicon">🔒</div><h3>KhangJournal is locked</h3>
+    ${S.lock.credId ? `<button class="btn" data-action="unlock-faceid" style="width:100%;margin-bottom:12px">Unlock with Face ID</button>` : ""}
+    <form id="lock-form"><input id="lock-code" type="password" inputmode="numeric" autocomplete="off" placeholder="Passcode" maxlength="8">
+      <button class="btn plain" type="submit" style="width:100%;margin-top:8px">Unlock</button></form>
+    <p id="lock-msg" class="small muted"></p></div>`;
+  el.hidden = false;
+  $("#lock-form").onsubmit = (ev) => { ev.preventDefault(); tryPasscode($("#lock-code").value); };
+}
+async function tryPasscode(code) {
+  if (Date.now() < lockUntil) { $("#lock-msg").textContent = "Too many tries. Wait 30 seconds."; return; }
+  if ((await hashCode(code, S.lock.salt)) === S.lock.hash) { lockFails = 0; hideLock(); return; }
+  $("#lock-code").value = "";
+  $("#lock-msg").textContent = "Wrong passcode";
+  if (++lockFails >= 5) { lockUntil = Date.now() + 30000; lockFails = 0; }
+}
+function hideLock() { $("#lock").hidden = true; $("#lock").innerHTML = ""; }
+async function unlockFaceId() {
+  try {
+    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)),
+      allowCredentials: [{ type: "public-key", id: unb64(S.lock.credId) }], userVerification: "required", timeout: 60000 } });
+    hideLock();
+  } catch {
+    $("#lock-msg").textContent = "Face ID didn't work. Use your passcode.";
+  }
+}
+function openLockSheet() {
+  if (!S.lock) {
+    sheet(`<h3>App lock</h3>
+      <p class="small muted">Asks for a passcode when you open the app, or come back to it after a minute away.
+        It keeps your journal private from someone holding your phone (the data on the phone isn't encrypted).</p>
+      <label class="field"><span>New passcode (4 to 8 digits)</span><input name="a" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+      <label class="field"><span>Same passcode again</span><input name="b" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+      <p class="small muted">Forgot it? Removing the app from the home screen removes the lock, and every entry on the phone with it. Keep backups.</p>
+      ${actions()}`,
+    async (fd) => {
+      const a = String(fd.get("a")), b = String(fd.get("b"));
+      if (!/^\d{4,8}$/.test(a)) throw new Error("Use 4 to 8 digits");
+      if (a !== b) throw new Error("The two passcodes are different");
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+      S.lock = { salt, hash: await hashCode(a, salt), credId: null };
+      await DB.setMeta("lock", S.lock);
+      toast("App lock is on");
+    });
+    return;
+  }
+  sheet(`<h3>App lock</h3><p class="small">On: passcode${S.lock.credId ? " and Face ID" : ""}.</p>
+    ${window.PublicKeyCredential && !S.lock.credId ? `<button type="button" class="btn plain" data-action="lock-faceid" style="width:100%;margin-bottom:8px">Also unlock with Face ID</button>` : ""}
+    ${S.lock.credId ? `<button type="button" class="btn plain" data-action="lock-faceid-off" style="width:100%;margin-bottom:8px">Stop using Face ID</button>` : ""}
+    <button type="button" class="btn plain" data-action="lock-off" style="width:100%">Turn off app lock…</button>
+    <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
+}
+async function addFaceId() {
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: "KhangJournal", id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "KhangJournal", displayName: "KhangJournal" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+      timeout: 60000 } });
+    S.lock = { ...S.lock, credId: b64(cred.rawId) };
+    await DB.setMeta("lock", S.lock);
+    $("#sheet").close(); render();
+    toast("Face ID added");
+  } catch (err) {
+    toast("Face ID isn't available here (" + (err.name || err.message) + "). The passcode still works.");
+  }
+}
+function openLockOffSheet() {
+  sheet(`<h3>Turn off app lock</h3>
+    <label class="field"><span>Current passcode</span><input name="c" type="password" inputmode="numeric" maxlength="8"></label>${actions()}`,
+  async (fd) => {
+    if ((await hashCode(String(fd.get("c")), S.lock.salt)) !== S.lock.hash) throw new Error("Wrong passcode");
+    S.lock = null;
+    await DB.setMeta("lock", null);
+    toast("App lock is off");
+  });
+}
+
 // ---------- events ----------
 async function onAction(el) {
   const a = el.dataset.action, id = el.dataset.id;
@@ -1000,6 +1292,22 @@ async function onAction(el) {
       break;
     }
     case "qe-cat": S.draft.catId = id; updatePreview(); break;
+    case "qe-wallet": S.draft.walletId = id; updatePreview(); break;
+    case "transfer": openTransferSheet(""); break;
+    case "edit-wallet": openWalletSheet(id); break;
+    case "delete-wallet": {
+      const w = S.wallets.get(id);
+      await save("wallets", [{ ...w, deleted: true }]);
+      $("#sheet").close(); render(); toast(`${w.name} deleted`); break;
+    }
+    case "export-csv": await exportCsv(); break;
+    case "lock-settings": openLockSheet(); break;
+    case "lock-faceid": await addFaceId(); break;
+    case "lock-off": openLockOffSheet(); break;
+    case "unlock-faceid": await unlockFaceId(); break;
+    case "lock-faceid-off":
+      S.lock = { ...S.lock, credId: null }; await DB.setMeta("lock", S.lock);
+      $("#sheet").close(); render(); toast("Face ID removed; the passcode still works"); break;
     case "edit-entry": openEntrySheet(id); break;
     case "delete-entry": {
       const e = S.entries.get(id);
@@ -1065,6 +1373,7 @@ async function onAction(el) {
     case "edit-tags": openTagsSheet(); break;
     case "welcome":
       await saveSettings({ currency: el.dataset.cur });
+      await ensureWallets();
       $("#sheet").oncancel = null; $("#sheet").close();
       await applyRepeats(); render(); break;
   }
@@ -1092,6 +1401,8 @@ $("#restore-file").onchange = async (ev) => {
 };
 // Back on screen: add repeats that came due, and refresh if the day changed.
 document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "hidden") { S.hiddenAt = Date.now(); return; }
+  if (S.lock && S.hiddenAt && Date.now() - S.hiddenAt > 60000) showLock();
   if (document.visibilityState !== "visible" || !S.settings?.updated_at) return;
   await applyRepeats();
   if (S.day !== today()) {
@@ -1108,6 +1419,13 @@ document.addEventListener("visibilitychange", async () => {
   await DB.setMeta("device_id", S.deviceId);
   S.lastBackup = (await DB.getMeta("last_backup")) || null;
   if (!S.categories.size) await save("categories", Defaults.starterCategories(nowIso(), Money.monthOf(today())));
+  if (((await DB.getMeta("keywords_version")) || 1) < Defaults.KEYWORDS_VERSION) {
+    const upd = Defaults.keywordUpdates(S.categories, nowIso());
+    if (upd.length) await save("categories", upd);
+    await DB.setMeta("keywords_version", Defaults.KEYWORDS_VERSION);
+  }
+  S.lock = (await DB.getMeta("lock")) || null;
+  if (S.lock) showLock();
   if (!(await DB.getMeta("seeded_habits"))) { // once only, so deleting Jogging doesn't bring it back
     if (!S.habits.size) await save("habits", [Defaults.starterHabit(today())]);
     await DB.setMeta("seeded_habits", true);
@@ -1127,6 +1445,7 @@ document.addEventListener("visibilitychange", async () => {
     welcome();
   } else {
     S.settings.targets ??= { need: 50, want: 30, save: 20 };
+    await ensureWallets();
     await applyRepeats();
     render();
   }

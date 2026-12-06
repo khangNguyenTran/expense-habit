@@ -130,3 +130,42 @@ test("this-month card", () => {
   assert.strictEqual(c.biggest.value, 2e6);
   assert.strictEqual(c.change, 0.5);
 });
+
+test("transfers are not spending or income", () => {
+  const categories = starterCategories(T, "2026-12");
+  const entries = [ent("2026-12-02", 1e6, "food"),
+    { id: "tr", date: "2026-12-03", amount: 5e6, currency: "VND", rate: 20000, kind: "transfer", walletId: "bank",
+      toWalletId: "sgd", toAmount: 250, toCurrency: "SGD", categoryId: null, updated_at: T, deleted: false }];
+  const calc = M.makeCalc({ entries, categories, budgets: [], settings });
+  const s = calc.summary("2026-12", "2026-12-05");
+  assert.strictEqual(s.spent, 1e6);
+  assert.strictEqual(s.income, 0);
+  assert.strictEqual(calc.spentOn("2026-12-03"), 0);
+  assert.strictEqual(calc.monthCard("2026-12").biggest.value, 1e6);
+});
+
+test("wallet balances, including a VND -> SGD exchange", () => {
+  const wallets = [
+    { id: "cash", currency: "VND", opening: 500000 },
+    { id: "bank", currency: "VND", opening: 10e6 },
+    { id: "sgd", currency: "SGD", opening: 0 },
+  ];
+  const entries = [
+    ent("2026-12-01", 25e6, "income", { walletId: "bank" }),
+    ent("2026-12-02", 45000, "food"),                                   // no wallet: the default (cash)
+    ent("2026-12-02", 4, "food", { currency: "SGD", rate: 20000, walletId: "cash" }), // S$4 paid from a VND wallet
+    { id: "tr", date: "2026-12-03", amount: 5e6, currency: "VND", rate: 20000, kind: "transfer", walletId: "bank",
+      toWalletId: "sgd", toAmount: 245, toCurrency: "SGD", updated_at: T, deleted: false },
+    { id: "gone", date: "2026-12-03", amount: 1e6, currency: "VND", kind: "expense", walletId: "bank", deleted: true },
+  ];
+  const b = M.walletBalances(wallets, entries, 20000, "cash");
+  assert.strictEqual(b.get("cash"), 500000 - 45000 - 80000);
+  assert.strictEqual(b.get("bank"), 10e6 + 25e6 - 5e6);
+  assert.strictEqual(b.get("sgd"), 245);
+});
+
+test("daily spending by category", () => {
+  const d = M.dailyByCategory([ent("2026-12-02", 1e5, "food"), ent("2026-12-02", 5e4, "food"), ent("2026-12-02", 25e6, "income")], "VND", 20000);
+  assert.strictEqual(d.get("food@2026-12-02"), 150000);
+  assert.strictEqual(d.has("income@2026-12-02"), false);
+});

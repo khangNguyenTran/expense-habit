@@ -67,6 +67,13 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT habit_id, status FROM habitlogs").fetchone(), ("jogging", "done"))
         self.assertEqual(self.con.execute("SELECT level FROM moods").fetchone()[0], 4)
 
+    def test_schema4_wallets_and_transfers(self):
+        tr = {"id": "t1", "updated_at": "x", "kind": "transfer", "amount": 5e6, "currency": "VND", "walletId": "bank",
+              "toWalletId": "sgd", "toAmount": 245, "toCurrency": "SGD", "date": "2026-12-06"}
+        self.assertEqual(ib.merge(self.con, [tr]), (1, 0, 0))
+        self.assertEqual(self.con.execute("SELECT kind, wallet_id, to_wallet_id, to_amount FROM entries").fetchone(), ("transfer", "bank", "sgd", 245))
+        self.assertEqual(ib.merge(self.con, [{"id": "cash", "updated_at": "x", "name": "Cash", "currency": "VND", "opening": 0}], "wallets"), (1, 0, 0))
+
     def test_m0_entries_get_defaults(self):
         ib.merge(self.con, [entry("a", "t1")])
         self.assertEqual(self.con.execute("SELECT kind, category_id FROM entries").fetchone(), ("expense", "other"))

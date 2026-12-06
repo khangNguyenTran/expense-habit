@@ -2,7 +2,7 @@
 
 The app is named **KhangJournal** (renamed 2026-12-06 from "Expense & Habit"). It has three parts: expenses, habits and mood.
 
-Status: **M1–M3 built (0.2.0): Money, Habits, Mood, with GitHub-style grids.** **Phone first:** the PC app and iCloud sync come later (decided 2026-12-06), so the M0 PC import check can wait.
+Status: **0.3.0: Money, Habits, Mood, grids, wallets/transfers, spending habits, app lock, CSV export, auto categories.** **Phone first:** the PC app and iCloud sync come later (decided 2026-12-06), so the M0 PC import check can wait.
 
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.

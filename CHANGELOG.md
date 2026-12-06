@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 — 2026-12-06 (extras, phone first)
+- **Category detected automatically.** Saving never asks you to pick one. The app guesses in this order:
+  1. the same note used before;
+  2. a much bigger Vietnamese + English keyword list, also added to categories already on your phone;
+  3. words from your past entries;
+  4. near matches for typos ("coffe", "netflx", "grabbike").
+
+  If it can't tell, the entry goes to **Other**, marked "not sure", and one tap on a chip changes it. Corrections are learned.
+- **Wallets:**
+  - Cash and Bank to start; add MoMo, card, SGD cash and so on in Settings → Wallets;
+  - type **@name** in quick entry to pick one (`@momo 45k pho`);
+  - balances and a total on the Money tab; set a wallet's real balance at any time;
+  - a default wallet for new entries.
+- **Transfers:** "Move money between wallets", including VND → SGD exchanges with the amount actually received. Transfers never count as spending or income.
+- **Spending habits:** a new habit type, "Spending limit". For example, "No eating out" is done on days with no Food spending, or set a daily cap. It ticks itself from your Money entries.
+- **Cross insights:**
+  - Mood → average spent per day, by mood;
+  - each habit → what you spend on days you did it vs missed it.
+- **CSV export** (Settings → Backup): a money file and a day-by-day habits + mood file. UTF-8 with BOM, so Excel shows Vietnamese.
+- **App lock** (Settings → Privacy):
+  - a 4–8 digit passcode, plus optional Face ID through the phone's passkey prompt;
+  - locks on open and after a minute away; 5 wrong tries means a 30-second wait;
+  - stored only on this phone, never in backups.
+- **Backups:** schema 4 adds wallets, and older backups still restore. The PC importer reads schema 4.
+- **Tests:** 83 Node, 11 Python. Face ID tested with a virtual authenticator in Edge; the real iPhone prompt needs a check on the phone.
+
 ## 0.2.0 — 2026-12-06 (M2 Habits + M3 Mood)
 - **Habits tab:**
   - five types: Every day (default), Specific days, N times a week, a number each day, and Quit;

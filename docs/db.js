@@ -1,8 +1,8 @@
 // IndexedDB storage. The database keeps its M0 name on purpose: renaming it would lose data.
 (function (root) {
   const NAME = "expense-habit";
-  const VERSION = 3;
-  const STORES = ["entries", "categories", "budgets", "repeats", "settings", "habits", "habitlogs", "moods"];
+  const VERSION = 4;
+  const STORES = ["entries", "categories", "budgets", "repeats", "settings", "habits", "habitlogs", "moods", "wallets"];
   let dbp;
 
   function open() {

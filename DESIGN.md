@@ -254,7 +254,7 @@ Habits, Mood and Money all use the same **GitHub-style grid**:
 | **M2** | **Habits** tab + its part of Today: daily (default) and other types, Skip, streaks, the GitHub grid, the Jogging starter habit |
 | **M3** | **Mood** tab + its part of Today: 5-face check-in, tags, the mood grid, insights |
 | **M4** | **Later (phone first):** PC app: import from `KhangJournal\Data`, reports for all three |
-| **M5** | Later: photos, app lock, wallets/transfers |
+| **M5** | **Done in 0.3.0:** app lock, wallets/transfers, spending habits, cross insights, CSV export, automatic categories. **Still later:** photos, the PC app (M4), automatic sync |
 
 ---
 

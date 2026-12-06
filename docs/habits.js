@@ -23,6 +23,11 @@
   }
 
   const logKey = (habitId, date) => habitId + "@" + date;
+
+  // Spending habits ("No eating out") are judged from money entries, not ticks.
+  // spend(categoryId, date) returns that day's spending in the category.
+  let spend = () => 0;
+  const useSpending = (fn) => { spend = fn; };
   const logOf = (logs, h, date) => {
     const l = logs.get(logKey(h.id, date));
     return l && !l.deleted ? l : null;
@@ -43,6 +48,7 @@
     const l = logOf(logs, h, date);
     if (l?.status === "skip") return { s: "skip" };
     if (h.type === "quit") return l?.status === "slip" ? { s: "slip" } : { s: "done" };
+    if (h.type === "money") return spend(h.categoryId, date) > (h.max || 0) ? { s: "slip" } : { s: "done" };
     if (!isDue(h, date)) return { s: "off" };
     if (h.type === "count") {
       const c = l?.count || 0, t = h.target || 1;
@@ -150,7 +156,7 @@
   }
 
   const api = { weekday, weekStart, gridColumns, logKey, logOf, isDue, dayState, streak, bestStreak,
-    completion, dayScore, nextDue, doneInWeek };
+    completion, dayScore, nextDue, doneInWeek, useSpending };
   if (typeof module !== "undefined") module.exports = api;
   else root.Habits = api;
 })(this);

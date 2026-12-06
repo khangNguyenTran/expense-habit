@@ -59,6 +59,7 @@
       if (spentCache.has(month)) return spentCache.get(month);
       const t = { income: 0, spent: 0, need: 0, want: 0, byCat: new Map() };
       for (const e of byMonth.get(month) || []) {
+        if (e.kind === "transfer") continue; // moving money between wallets isn't spending
         const v = entryValue(e, cur, rate);
         if (e.kind === "income") { t.income += v; continue; }
         t.spent += v;
@@ -153,7 +154,7 @@
       const top = [...t.byCat.entries()].sort((a, b) => b[1] - a[1]);
       let biggest = null;
       for (const e of byMonth.get(month) || []) {
-        if (e.kind === "income") continue;
+        if (e.kind !== "expense") continue;
         const v = entryValue(e, cur, rate);
         if (!biggest || v > biggest.value) biggest = { entry: e, value: v };
       }
@@ -162,7 +163,7 @@
     }
 
     const spentOn = (date) => live(ctx.entries)
-      .filter((e) => e.date === date && e.kind !== "income")
+      .filter((e) => e.date === date && e.kind === "expense")
       .reduce((s, e) => s + entryValue(e, cur, rate), 0);
 
     return { totals, available, categoryRows, summary, monthCard, spentOn };
@@ -187,6 +188,37 @@
     return out;
   }
 
+  // Balance of each wallet in its own currency. Entries without a wallet belong to `defaultId`.
+  // A transfer takes `amount` out of walletId and puts `toAmount` (in toCurrency) into toWalletId.
+  function walletBalances(wallets, entries, rate, defaultId) {
+    const ws = new Map(live(wallets).map((w) => [w.id, w]));
+    const bal = new Map([...ws.values()].map((w) => [w.id, w.opening || 0]));
+    const add = (id, amount, currency, r) => {
+      const w = ws.get(id);
+      if (w) bal.set(id, bal.get(id) + convert(amount, currency, w.currency, r));
+    };
+    for (const e of live(entries)) {
+      const r = e.rate || rate, from = e.walletId || defaultId;
+      if (e.kind === "income") add(from, e.amount, e.currency, r);
+      else if (e.kind === "transfer") {
+        add(from, -e.amount, e.currency, r);
+        add(e.toWalletId, e.toAmount ?? e.amount, e.toCurrency || e.currency, r);
+      } else add(from, -e.amount, e.currency, r);
+    }
+    return bal;
+  }
+
+  // Money spent per category per day, in one currency: Map "categoryId@date" -> amount. Feeds spending habits.
+  function dailyByCategory(entries, cur, rate) {
+    const out = new Map();
+    for (const e of live(entries)) {
+      if (e.kind !== "expense") continue;
+      const k = e.categoryId + "@" + e.date;
+      out.set(k, (out.get(k) || 0) + entryValue(e, cur, rate));
+    }
+    return out;
+  }
+
   // 50/30/20 helper: split income into Need and Want budgets, each spread by last month's spending.
   function suggestBudgets(income, categories, lastMonthByCat, targets, currency) {
     const step = currency === "VND" ? 10000 : 1;
@@ -204,7 +236,7 @@
   }
 
   const api = { localDate, addDays, monthOf, addMonths, daysInMonth, convert, entryValue,
-    budgetFor, makeCalc, dueRepeats, suggestBudgets };
+    budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory };
   if (typeof module !== "undefined") module.exports = api;
   else root.Money = api;
 })(this);

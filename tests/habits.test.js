@@ -118,3 +118,20 @@ test("mood: day averages and insights", () => {
   assert.strictEqual(ins.habits[0].with, 4.5);              // jogging days: 5 and 4
   assert.strictEqual(ins.byWeekday[5], 5);                  // Saturdays
 });
+
+test("spending habit: done on days under the limit, slipped above it", () => {
+  const h = { id: "noeat", type: "money", categoryId: "food", max: 0, start: "2026-12-01" };
+  const spentMap = new Map([["food@2026-12-02", 120000], ["food@2026-12-05", 30000]]);
+  H.useSpending((cat, d) => spentMap.get(cat + "@" + d) || 0);
+  assert.strictEqual(H.dayState(h, new Map(), "2026-12-01", "2026-12-06").s, "done");
+  assert.strictEqual(H.dayState(h, new Map(), "2026-12-02", "2026-12-06").s, "slip");
+  assert.strictEqual(H.streak(h, new Map(), "2026-12-04").n, 2);      // 3rd, 4th
+  assert.strictEqual(H.streak({ ...h, max: 50000 }, new Map(), "2026-12-06").n, 4); // 30k is under a 50k limit
+  H.useSpending(() => 0);
+});
+
+test("spending by mood", () => {
+  const moods = [{ date: "d1", level: 2 }, { date: "d2", level: 2 }, { date: "d3", level: 5 }];
+  const s = Mood.spendingByMood(moods, new Map([["d1", 300], ["d2", 100], ["d3", 50]]));
+  assert.deepStrictEqual(s, [null, 200, null, null, 50]);
+});

@@ -206,3 +206,15 @@ label.chip:has(input:checked) { background: var(--accent); color: #fff; border-c
 .hbar .bar { margin: 0; }
 .hbar span:last-child { text-align: right; }
 .hcheck .box { display: inline-block; width: 24px; height: 24px; border: 2px solid var(--muted); border-radius: 7px; vertical-align: middle; }
+
+/* 0.3.0: wallets, lock, insights */
+.small-chip { font-size: 13px; padding: 4px 9px; min-height: 30px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.hbar-wide .hbar { grid-template-columns: 36px 1fr 56px; }
+ul.list li .amt .small { text-align: right; }
+#lock { position: fixed; inset: 0; background: var(--bg); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.lockbox { width: 100%; max-width: 320px; text-align: center; }
+.lockicon { font-size: 52px; margin-bottom: 8px; }
+.lockbox h3 { margin: 0 0 20px; font-size: 20px; }
+#lock-code { text-align: center; font-size: 22px; letter-spacing: 6px; }
+#lock-code::placeholder { letter-spacing: normal; font-size: 17px; }

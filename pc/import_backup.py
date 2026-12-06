@@ -14,13 +14,14 @@ from pathlib import Path
 
 APP = "khangjournal"
 OLD_APPS = ("expense-habit",)  # backups made before the rename
-SCHEMA = 3
+SCHEMA = 4
 DB_PATH = Path(__file__).resolve().parent.parent / "tracker.db"
 BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal" / "Data"
 
 # Columns kept per store; every record also goes into `data` as JSON, so nothing is lost.
 TABLES = {
-    "entries": ("created_at", "date", "amount", "currency", "rate", "note", "category_id", "kind", "repeat_id"),
+    "entries": ("created_at", "date", "amount", "currency", "rate", "note", "category_id", "kind", "repeat_id",
+                "wallet_id", "to_wallet_id", "to_amount", "to_currency"),
     "categories": ("name", "emoji", "grp", "hidden"),
     "budgets": ("category_id", "month_from", "amount", "currency"),
     "repeats": ("note", "amount", "currency", "category_id", "kind", "day", "active"),
@@ -28,9 +29,11 @@ TABLES = {
     "habits": ("name", "emoji", "type", "start", "archived"),
     "habitlogs": ("habit_id", "date", "status", "count"),
     "moods": ("date", "time", "level"),
+    "wallets": ("name", "emoji", "currency", "opening", "archived"),
 }
 # Phone field name -> column name, where they differ.
-RENAME = {"categoryId": "category_id", "repeatId": "repeat_id", "group": "grp", "from": "month_from", "habitId": "habit_id"}
+RENAME = {"categoryId": "category_id", "repeatId": "repeat_id", "group": "grp", "from": "month_from", "habitId": "habit_id",
+          "walletId": "wallet_id", "toWalletId": "to_wallet_id", "toAmount": "to_amount", "toCurrency": "to_currency"}
 
 
 def connect(path=DB_PATH):
@@ -72,7 +75,8 @@ def merge(con, records, table="entries"):
             flat = {RENAME.get(k, k): v for k, v in r.items()}
             if table == "entries":
                 flat.setdefault("kind", "expense")  # M0 entries had no kind or category
-                flat.setdefault("category_id", "other")
+                if flat["kind"] != "transfer":
+                    flat.setdefault("category_id", "other")
             values = [r["id"], r.get("updated_at"), 1 if r.get("deleted") else 0, json.dumps(r, ensure_ascii=False)]
             values += [int(v) if isinstance(v, bool) else v for v in (flat.get(c) for c in cols)]
             names = ("id", "updated_at", "deleted", "data") + cols

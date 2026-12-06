@@ -67,7 +67,14 @@
     };
   }
 
-  const api = { FACES, NAMES, dayAverages, insights };
+  // Average spending per day for each mood level. spentOn: Map date -> amount.
+  function spendingByMood(moods, spentOn) {
+    const buckets = [[], [], [], [], []];
+    for (const [d, v] of dayAverages(moods)) buckets[Math.round(v) - 1].push(spentOn.get(d) || 0);
+    return buckets.map(avg);
+  }
+
+  const api = { FACES, NAMES, dayAverages, insights, spendingByMood };
   if (typeof module !== "undefined") module.exports = api;
   else root.Mood = api;
 })(this);

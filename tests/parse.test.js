@@ -1,7 +1,7 @@
 // node --test tests/parse.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { parseAmount, parseEntry, guessCategory, keywordFor, fold } = require("../docs/parse.js");
+const { parseAmount, parseEntry, guessCategory, buildHistory, walletFor, keywordFor, fold } = require("../docs/parse.js");
 const { starterCategories } = require("../docs/defaults.js");
 
 const amounts = [
@@ -86,4 +86,38 @@ test("keyword to learn", () => {
   assert.strictEqual(keywordFor("Bánh Xèo Bà Dưỡng ngon"), "banh xeo ba");
   assert.strictEqual(keywordFor("trà đá"), "tra da");
   assert.strictEqual(fold("  Đường   Phố "), "duong pho");
+});
+
+test("auto-detect: more keywords and near matches", () => {
+  const c = starterCategories("t", "2026-12");
+  for (const [note, id] of [["grabbike", "commute"], ["coffe", "food"], ["netflx", "subs"], ["bún chả hà nội", "food"],
+    ["tiền nước", "home"], ["vé máy bay đà nẵng", "travel"], ["highlands", "food"], ["lì xì cháu", "gifts"],
+    ["thuốc cảm", "health"], ["ielts", "education"], ["cổ tức", "income"]]) {
+    assert.strictEqual(guessCategory(note, c), id, note);
+  }
+});
+
+test("auto-detect learns from past entries", () => {
+  const c = starterCategories("t", "2026-12");
+  const hist = buildHistory([
+    { note: "Bánh xèo Bà Dưỡng", categoryId: "food", created_at: "1" },
+    { note: "anh Tuấn sửa máy", categoryId: "home", created_at: "2" },
+    { note: "anh Tuấn thay ống", categoryId: "home", created_at: "3" },
+    { note: "xyz shop", categoryId: "fun", created_at: "4" },
+    { note: "xyz shop", categoryId: "shopping", created_at: "5" }, // later choice wins for the same note
+  ]);
+  assert.strictEqual(guessCategory("banh xeo ba duong", c, hist), "food");   // same note, no accents
+  assert.strictEqual(guessCategory("Tuấn sửa vòi", c, hist), "home");       // words seen before
+  assert.strictEqual(guessCategory("xyz shop", c, hist), "shopping");
+  assert.strictEqual(guessCategory("qwerty", c, hist), null);
+});
+
+test("@wallet token", () => {
+  const got = parseEntry("@momo 45k pho", "VND");
+  assert.strictEqual(got.wallet, "momo");
+  assert.strictEqual(got.note, "pho");
+  const wallets = [{ id: "cash", name: "Cash" }, { id: "momo", name: "MoMo" }, { id: "old", name: "Old card", archived: true }];
+  assert.strictEqual(walletFor("mo", wallets), "momo");
+  assert.strictEqual(walletFor("CASH", wallets), "cash");
+  assert.strictEqual(walletFor("old", wallets), null);
 });
