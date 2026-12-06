@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.4";
+const VERSION = "0.3.6";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -15,7 +15,7 @@ const S = {
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid" },
   calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()) },
-  lastMood: null, daySheet: null,
+  lastMood: null, daySheet: null, fold: {},
   draft: { catId: null }, deviceId: null, lastBackup: null, persisted: null, day: Money.localDate(),
 };
 
@@ -198,15 +198,17 @@ function updatePreview() {
   const c = d.catId ? cat(d.catId) : null;
   const inc = d.catId === "income";
   box.innerHTML = `<div><b class="amt">${inc ? "+" : ""}${fmt(d.amount, d.currency)}</b> · ` +
-    `${esc(c.emoji + " " + c.name)}${d.unsure ? ' <span class="muted">(not sure: tap one below)</span>' : ""} · ` +
+    `${esc(c.emoji + " " + c.name)}${d.unsure ? ' <span class="muted">(not sure)</span>' : ""} · ` +
     `${d.dayOffset ? "yesterday" : "today"}${d.note ? " · " + esc(d.note) : ""}` +
     `${liveWallets().length > 1 ? " · " + esc(wallet(d.walletId).emoji + " " + wallet(d.walletId).name) : ""}</div>` +
-    `<div class="chips">${cats((x) => !x.hidden).map((x) =>
+    `<button type="button" class="link small qe-more" data-action="qe-more">${S.draft.more ? "Hide choices ▴"
+      : liveWallets().length > 1 ? "Change category or wallet ▾" : "Change category ▾"}</button>` +
+    (S.draft.more ? `<div class="chips">${cats((x) => !x.hidden).map((x) =>
       `<button type="button" class="chip ${x.id === d.catId ? "on" : ""}" data-action="qe-cat" data-id="${x.id}">` +
       `${esc(x.emoji)} ${esc(x.name)}</button>`).join("")}</div>` +
     (liveWallets().length > 1 ? `<div class="chips">${liveWallets().map((w) =>
       `<button type="button" class="chip small-chip ${w.id === d.walletId ? "on" : ""}" data-action="qe-wallet" data-id="${w.id}">` +
-      `${esc(w.emoji)} ${esc(w.name)}</button>`).join("")}</div>` : "");
+      `${esc(w.emoji)} ${esc(w.name)}</button>`).join("")}</div>` : "") : "");
 }
 
 async function submitQuick() {
@@ -596,6 +598,7 @@ function renderHabits() {
     <section class="card">${S.cal.habits === "grid"
       ? `<h2>All habits · last 12 months</h2>${grid(cell)}${legend(["l0", "l1", "l2", "l3", "l4"])}`
       : monthCal("habits", (d) => ({ cls: cell(d) }))}</section>
+    ${hs.map(habitMapCard).join("")}
     ${habitList(due, t) || `<section class="card muted">No habits due today.</section>`}
     ${notToday.length ? `<h2>Not today</h2><ul class="list">${notToday.map((h) => {
       const next = Habits.nextDue(h, t);
@@ -606,6 +609,16 @@ function renderHabits() {
     <button class="btn plain" data-action="edit-habit" data-id="" style="width:100%;margin-top:4px">＋ Add habit</button>
     ${archived.length ? `<h2>Archived</h2><ul class="list">${archived.map((h) => `<li class="tap" data-action="habit-open" data-id="${h.id}">
       <span class="em">${esc(h.emoji)}</span><div class="mid">${esc(h.name)}</div><span class="chev">›</span></li>`).join("")}</ul>` : ""}`;
+}
+
+// One habit's own map, shown under the all-habits map. Follows the Grid | Month switch.
+function habitMapCard(h) {
+  const cell = habitCell(h), sk = Habits.streak(h, S.habitlogs, today());
+  return `<section class="card habitmap"><h2 class="row tap" data-action="habit-open" data-id="${h.id}">
+      <span>${esc(h.emoji)} ${esc(h.name)} <span class="muted">· ${schedule(h)}</span></span>
+      <span>${sk.n ? `🔥 ${sk.n}` : ""} ›</span></h2>
+    ${S.cal.habits === "grid" ? grid(cell)
+      : monthCal("habits", (d) => { const c = cell(d); return { cls: c, inner: c === "l4" ? "<em>✓</em>" : "" }; })}</section>`;
 }
 
 function renderHabitDetail(id) {
@@ -830,11 +843,12 @@ function renderSettings() {
       <li class="tap" data-action="goto-budgets"><span class="em">🎯</span><div class="mid">Budgets</div><span class="chev">›</span></li>
       <li class="tap" data-action="edit-targets"><span class="em">📊</span><div class="mid"><div>50/30/20 targets</div>
         <div class="small muted">Needs ${tg.need} % · Wants ${tg.want} % · Saved ${tg.save} %</div></div><span class="chev">›</span></li></ul>
-    <h2>Categories</h2><ul class="list">${cats().map((c) => `<li class="tap" data-action="edit-cat" data-id="${c.id}">
+    <details class="fold" data-fold="cats" ${S.fold.cats ? "open" : ""}><summary>Categories <span class="muted small">${cats().length}</span></summary>
+    <ul class="list">${cats().map((c) => `<li class="tap" data-action="edit-cat" data-id="${c.id}">
       <span class="em">${esc(c.emoji)}</span><div class="mid"><div>${esc(c.name)}${c.hidden ? ' <span class="small muted">(hidden)</span>' : ""}</div>
       <div class="small muted">${c.group === "need" ? "Need" : c.group === "want" ? "Want" : "Income"}${c.rollover ? " · rolls over" : ""}</div></div>
       <span class="chev">›</span></li>`).join("")}
-      <li class="tap" data-action="edit-cat" data-id=""><span class="em">＋</span><div class="mid link">Add category</div></li></ul>
+      <li class="tap" data-action="edit-cat" data-id=""><span class="em">＋</span><div class="mid link">Add category</div></li></ul></details>
     <h2>Repeating</h2><ul class="list">${repeats.length ? repeats.map((r) => `<li class="tap" data-action="edit-repeat" data-id="${r.id}">
       <span class="em">${esc(cat(r.categoryId).emoji)}</span><div class="mid"><div>${esc(r.note || cat(r.categoryId).name)}</div>
       <div class="small muted">${r.active ? `Every month on the ${ordinal(r.day)}` : "Stopped"}</div></div>
@@ -856,7 +870,8 @@ function renderSettings() {
       <div class="mid"><div>Mood tags</div><div class="small muted">${esc(moodTags().map((t) => t.label).join(", "))}</div></div><span class="chev">›</span></li></ul>
     <h2>Backup</h2><section class="card">
       <div class="row"><span>Last backup</span><b>${S.lastBackup ? new Date(S.lastBackup).toLocaleString("en-GB") : "never"}</b></div>
-      <p class="small muted">Back up, then choose Save to Files → iCloud Drive → KhangJournal → Data.
+      <p class="small muted">One file, <b>${BACKUP_NAME}</b>, holds everything. Back up, then save it to
+        iCloud Drive → KhangJournal → Data and choose <b>Replace</b> if asked.
         Restore only adds what's missing; it never erases anything.</p>
       <div style="display:flex;gap:8px"><button class="btn" data-action="backup" style="flex:1">Backup…</button>
         <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div>
@@ -1024,12 +1039,22 @@ function welcome() {
 }
 
 // ---------- backup / restore ----------
+// One file, replaced each time. Every backup holds everything, so the newest file is all you need.
+const BACKUP_NAME = "KhangJournal-backup.json";
+// What a backup holds, counted for the "much less than last time" check.
+const recordCount = () => liveEntries().length + liveMoods().length +
+  [...S.habitlogs.values()].filter((l) => !l.deleted).length;
+
 async function backup() {
+  // Replacing the one file with a nearly empty one (e.g. after the phone's data was wiped) would lose the good copy.
+  const count = recordCount(), last = (await DB.getMeta("last_backup_count")) || 0;
+  if (last >= 20 && count < last * 0.5 &&
+      !confirm(`This backup has ${count} records, but the last one had ${last}.\n\nIf the app's data was lost, Restore your backup first instead.\n\nReplace the backup anyway?`)) return;
   const stores = {};
   for (const s of DB.STORES) stores[s] = s === "settings" ? [S.settings] : [...S[s].values()];
   const now = nowIso();
   const data = Merge.makeBackup(stores, S.deviceId, now);
-  const name = `KhangJournal-backup-${today()}-${new Date().toTimeString().slice(0, 8).replace(/:/g, "")}.json`;
+  const name = BACKUP_NAME;
   const file = new File([JSON.stringify(data)], name, { type: "application/json" });
   try {
     if (navigator.canShare?.({ files: [file] })) {
@@ -1043,6 +1068,7 @@ async function backup() {
     }
     S.lastBackup = now;
     await DB.setMeta("last_backup", now);
+    await DB.setMeta("last_backup_count", count);
     toast("Backup ready");
   } catch (err) {
     if (err.name !== "AbortError") toast("Backup failed: " + err.message);
@@ -1316,13 +1342,13 @@ function openBackupHelp() {
       <li>Open the <b>Shortcuts</b> app and tap <b>＋</b> to make a new shortcut. Name it <b>Save to KhangJournal</b>.</li>
       <li>Tap the <b>ⓘ</b> (details) button and turn on <b>Show in Share Sheet</b>. Close the details.</li>
       <li>At the top, set it to receive <b>Files</b> from the Share Sheet (tap the blue words to change them).</li>
-      <li>Add the action <b>Save File</b>. Turn <b>Ask Where to Save</b> off.</li>
+      <li>Add the action <b>Save File</b>. Turn <b>Ask Where to Save</b> off and <b>Overwrite If File Exists</b> on.</li>
       <li>Set the destination to <b>iCloud Drive → KhangJournal → Data</b>. Tap <b>Done</b>.</li>
     </ol>
     <p class="small">From then on: <b>Backup…</b> → in the share sheet tap <b>Save to KhangJournal</b>. Done, no folder to pick.
       If it isn't in the first row, swipe the app row to the end → <b>More</b> → add it to Favourites.</p>
-    <p class="small muted">Each backup has its own date and time in the name, so older ones are kept. Restore always adds
-      what's missing and never erases, so it's fine to keep several.</p>
+    <p class="small muted">There's one backup file, ${BACKUP_NAME}, and each backup replaces it. If a backup would hold
+      much less than the last one (say the phone's data got wiped), the app asks first, so a good copy isn't replaced by an empty one.</p>
     <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
 }
 
@@ -1348,7 +1374,8 @@ async function onAction(el) {
       if (keep && $("#qe-text")) { $("#qe-text").value = keep; updatePreview(); }
       break;
     }
-    case "qe-cat": S.draft.catId = id; updatePreview(); break;
+    case "qe-more": S.draft.more = !S.draft.more; updatePreview(); break;
+    case "qe-cat": S.draft.catId = id; S.draft.more = false; updatePreview(); break;
     case "qe-wallet": S.draft.walletId = id; updatePreview(); break;
     case "transfer": openTransferSheet(""); break;
     case "edit-wallet": openWalletSheet(id); break;
@@ -1495,6 +1522,8 @@ document.addEventListener("touchend", () => {
 document.addEventListener("submit", (ev) => {
   if (ev.target.dataset.form === "qe") { ev.preventDefault(); submitQuick().catch((err) => toast(err.message)); }
 });
+// Remember which folded sections are open, so a redraw doesn't close them ("toggle" doesn't bubble: capture it).
+document.addEventListener("toggle", (ev) => { if (ev.target.dataset?.fold) S.fold[ev.target.dataset.fold] = ev.target.open; }, true);
 document.addEventListener("input", (ev) => { if (ev.target.id === "qe-text") updatePreview(); });
 document.addEventListener("change", async (ev) => {
   if (ev.target.id === "rate") {

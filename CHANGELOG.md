@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.6 — 2026-12-06
+- **One backup file:** `KhangJournal-backup.json` holds everything and is replaced each time, instead of a new dated file per backup.
+  - **Safety check:** if a backup would hold less than half the records of the last one (e.g. after the phone's data was wiped), the app asks before replacing your good copy.
+  - The Shortcut steps now include "Overwrite If File Exists".
+- **Categories tucked away:**
+  - in quick entry the category chips hide behind "Change category ▾" (with wallets when you have several), and picking one folds them again;
+  - in Settings the category list is a folded section, closed by default, and it stays open while you edit.
+- **A map per habit:** each habit gets its own grid (or month calendar) under the all-habits map, with its streak. Tap the name to open the habit.
+
 ## 0.3.4 — 2026-12-06
 - **Backups to the same folder every time:** Settings → Backup → "Save to the same folder every time".
   - A web app can't choose the folder "Save to Files" opens in.
