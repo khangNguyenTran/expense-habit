@@ -1,6 +1,7 @@
 # Changelog
 
 ## Planning — 2026-12-06 (design agreed)
+- Repeating entries (DESIGN.md §2.3), moved into M1: salary is added automatically every month on its day, the first time the app is opened on or after that day. Missed months catch up, and day 31 falls on the last day of short months. The same feature covers rent and subscriptions.
 - DESIGN.md updated with your answers: a Today tab; English names; 12 categories (Drinks merged into Food, Education added) marked Need/Want; 50/30/20 bars; rollover in M1; habits default to daily, streak only, starter habit Jogging Sat + Sun afternoon; mood is 5 faces plus optional tags, no note; photos later.
 
 ## Planning — 2026-12-06

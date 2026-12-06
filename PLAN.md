@@ -13,6 +13,7 @@ Your choices:
 - **Currency:** **VND and SGD.**
 - **Categories:** Food (incl. drinks), Commute, Home, Health, Family, Education (Needs); Shopping, Fun, Gifts, Travel, Subscriptions, Other (Wants); plus Income.
 - **Budgets:** monthly per category plus overall, with **rollover** and 50/30/20 bars, all in M1.
+- **Repeating entries:** salary (and rent or subscriptions) added automatically each month on its day, in M1.
 
 ## The hard part: getting data from the phone to the PC
 
@@ -61,7 +62,6 @@ Still true from earlier rounds:
 - **App lock:** your journal notes are private, so the app could ask for Face ID or a passcode on open. This is a WebAuthn passkey prompt on iPhone, and M0-style testing is needed first.
 
 - **Habit ↔ spending link:** e.g. a "No eating out" habit is ticked automatically on days with no Food spending over 50k.
-- Recurring expenses (rent, subscriptions) added automatically each month.
 - Automatic sync with Tailscale (approach B).
 - Habit reminders. See Risks: a reliable reminder needs a push server, so the MVP only shows a nudge when you open the app.
 - Several wallets or accounts (cash, card, MoMo).

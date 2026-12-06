@@ -121,7 +121,21 @@ Research shows that people open a budget app to answer one question: **"How much
 - You can rename, re-mark Need/Want, add, hide or reorder categories. Hiding a category keeps its old entries.
 - **Savings has no category.** It's whatever is left: income − spending.
 
-### 2.3 Budgets (all in M1)
+### 2.3 Repeating entries: salary added automatically (M1)
+
+- **Setting it up:** when you save an Income entry (e.g. `+25tr salary` on the 25th), the save message asks **"Repeat every month on the 25th?"** Tap **Repeat** and that's it.
+  You can also set it up in Settings → Repeating, with the amount, category, currency and day of month.
+- **Every month on that day the app adds the entry itself**, e.g. "💼 Salary +25.000.000 ₫", and the save message says "Salary added".
+- **The app can't run in the background**, since an iPhone web app only runs while it's open. So the entry is added **the first time you open the app on or after the day**. Its date is still the 25th, so the month's totals are right.
+  If you don't open the app for a while, it catches up on every missed month when you next open it.
+- **Day 29, 30 or 31** falls on the last day of shorter months (the 31st → 30 Nov, 28 Feb).
+- **Raise or change it:** edit the repeat in Settings. The new amount applies from the next payment on; past months stay as they were.
+- **One month different** (a bonus, a late payment, a missed month): edit or delete that month's entry as normal. The repeat isn't affected.
+- **Stop:** turn the repeat off in Settings. Entries already added stay.
+- **The same feature works for regular expenses** like rent, phone and Netflix. Set them to repeat the same way, so the budget counts them without you typing them each month.
+- **No duplicates:** each repeat remembers the last month it added. Restoring a backup or opening the app on two devices never adds the same month twice.
+
+### 2.4 Budgets (all in M1)
 
 - **A monthly budget per category plus an optional overall budget.** It repeats every month. A change applies from this month on; past months keep their old budget.
 - **Warnings:** the bar turns amber at 80 % and red at 100 %, and the save message says so ("Food: 92 % of budget").
@@ -210,6 +224,7 @@ Research shows that people open a budget app to answer one question: **"How much
   - settings;
   - categories;
   - budgets (including rollover settings);
+  - repeating entries;
   - expense entries;
   - habits and habit logs;
   - mood check-ins.
@@ -220,11 +235,11 @@ Research shows that people open a budget app to answer one question: **"How much
 
 | Milestone | Content |
 |---|---|
-| **M1** | Tab bar + **Today** (money part) + **Money** tab: quick entry, the 12 categories with Need/Want, summary panel with 50/30/20 bars, budgets with warnings and rollover, the 50/30/20 helper, Settings, backup/restore |
+| **M1** | Tab bar + **Today** (money part) + **Money** tab: quick entry, the 12 categories with Need/Want, summary panel with 50/30/20 bars, budgets with warnings and rollover, the 50/30/20 helper, **repeating entries (salary, rent, subscriptions)**, Settings, backup/restore |
 | **M2** | **Habits** tab + its part of Today: daily (default) and other types, Skip, streaks, heatmap, the Jogging starter habit |
 | **M3** | **Mood** tab + its part of Today: 5-face check-in, tags, year in pixels, insights |
 | **M4** | PC app: import from `KhangJournal\Data`, reports for all three |
-| **M5** | Later: photos, app lock, recurring expenses, wallets/transfers |
+| **M5** | Later: photos, app lock, wallets/transfers |
 
 ---
 
