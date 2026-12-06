@@ -20,7 +20,7 @@
 
 <main>
   <form id="entry" autocomplete="off">
-    <input id="amount" type="text" inputmode="decimal" placeholder="Amount (e.g. 45000)" required>
+    <input id="amount" type="text" placeholder="Amount (45k, 1tr2, 4.50)" autocapitalize="off" autocorrect="off" spellcheck="false" required>
     <select id="currency" aria-label="Currency">
       <option value="VND">₫</option>
       <option value="SGD">S$</option>
@@ -43,6 +43,7 @@
 
 <div id="toast" role="status"></div>
 <script src="merge.js"></script>
+<script src="parse.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

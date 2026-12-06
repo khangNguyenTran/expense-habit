@@ -1,5 +1,5 @@
 // M0 spike: prove install, offline use, storage that survives, and backup to the PC.
-const VERSION = "0.0.1";
+const VERSION = "0.0.2";
 const $ = (id) => document.getElementById(id);
 
 // ---------- IndexedDB ----------
@@ -105,13 +105,10 @@ async function renderChecks(n) {
 
 $("entry").onsubmit = async (ev) => {
   ev.preventDefault();
-  const currency = $("currency").value;
-  const raw = $("amount").value.trim();
-  // M0 only: plain numbers. VND treats . and , as thousands separators; SGD uses . as the decimal point.
-  const amount = currency === "VND"
-    ? Number(raw.replace(/[.,\s]/g, ""))
-    : Number(raw.replace(/,/g, ""));
-  if (!isFinite(amount) || amount <= 0) { toast("Enter an amount"); return; }
+  const parsed = Parse.parseAmount($("amount").value, $("currency").value);
+  if (!parsed || parsed.amount <= 0) { toast("Enter an amount, e.g. 45k or 4.50"); return; }
+  const { amount, currency } = parsed;
+  $("currency").value = currency;
   const now = new Date().toISOString();
   await putEntries([{
     id: crypto.randomUUID(), created_at: now, updated_at: now, deleted: false,
@@ -174,8 +171,10 @@ addEventListener("offline", render);
   // Not awaited: some browsers wait on a permission decision before answering.
   navigator.storage?.persist?.().then(render, () => {});
   if ("serviceWorker" in navigator) {
+    // A new version taking over an old one reloads once, so the new files show straight away.
+    const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register("sw.js");
-    navigator.serviceWorker.addEventListener("controllerchange", render);
+    navigator.serviceWorker.addEventListener("controllerchange", () => hadController ? location.reload() : render());
   }
   render();
 })();

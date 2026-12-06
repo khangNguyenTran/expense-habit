@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.2 — 2026-12-06
+- Amount box opens the normal keyboard (the iPhone number pad has no letters), so `45k`, `1tr`, `1tr2`, `1.5tr`, `2m` work. `k`/`tr`/`m` always mean VND and switch the currency to ₫.
+- An app update now reloads itself once instead of needing a second launch.
+- Tests: `node --test tests/parse.test.js tests/merge.test.js`.
+
 ## 0.0.1 — 2026-12-06 (M0 spike)
 - Bare phone page in `docs/` (served by GitHub Pages): add/delete entries in VND or SGD, offline cache, persistent-storage request, Backup through the iPhone share sheet, Restore from a backup.
 - "Checks" panel shows whether the app runs from the home screen, works offline, keeps its storage, and when it was last backed up.
