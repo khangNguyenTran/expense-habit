@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.12 — 2026-12-06
+- **Nothing moves while you edit.** Safari closes its dropdown menu if anything scrolls while it's open, which made long menus (categories) hard to use.
+  - While an edit window is open, the page behind it can't scroll.
+  - While a dropdown in that window is open, the window itself is frozen too; it unfreezes when you pick an option or close the menu.
+  - Safari's own dropdown menus are kept.
+
 ## 0.3.10 — 2026-12-06
 - **A tapped square shows only its own part of the day.**
   - The Mood map (grid or month) shows only that day's mood.

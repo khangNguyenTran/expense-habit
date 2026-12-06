@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.10";
+const VERSION = "0.3.12";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1613,6 +1613,15 @@ document.addEventListener("touchend", () => {
 document.addEventListener("submit", (ev) => {
   if (ev.target.dataset.form === "qe") { ev.preventDefault(); submitQuick().catch((err) => toast(err.message)); }
 });
+// Safari closes its dropdown menu if anything scrolls while it's open. So while a sheet is open the page behind
+// can't scroll, and while a dropdown in the sheet is open the sheet itself is frozen too.
+new MutationObserver(() => document.documentElement.classList.toggle("sheet-open", $("#sheet").open))
+  .observe($("#sheet"), { attributes: true, attributeFilter: ["open"] });
+document.addEventListener("focusin", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.add("frozen"); });
+document.addEventListener("focusout", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.remove("frozen"); });
+document.addEventListener("change", (ev) => { if (ev.target.matches("#sheet select")) $("#sheet").classList.remove("frozen"); });
+document.addEventListener("touchmove", (ev) => { if ($("#sheet").classList.contains("frozen")) ev.preventDefault(); }, { passive: false });
+
 // Remember which folded sections are open, so a redraw doesn't close them ("toggle" doesn't bubble: capture it).
 document.addEventListener("toggle", (ev) => { if (ev.target.dataset?.fold) S.fold[ev.target.dataset.fold] = ev.target.open; }, true);
 document.addEventListener("input", (ev) => {

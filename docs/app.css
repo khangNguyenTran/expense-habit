@@ -264,3 +264,8 @@ li.to-done .hsw-bg { background: var(--g3); } li.to-done .hs-done { opacity: .6;
 li.to-skip .hsw-bg { background: #8e8e93; } li.to-skip .hs-skip { opacity: .6; }
 li.armed.to-done .hs-done, li.armed.to-skip .hs-skip { opacity: 1; }
 .topbar { display: flex; justify-content: space-between; align-items: center; }
+
+/* keep things still while a sheet / dropdown is open (Safari closes its menu on scroll) */
+html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: none; }
+dialog#sheet { overscroll-behavior: contain; }
+dialog#sheet.frozen { overflow: hidden; touch-action: none; }
