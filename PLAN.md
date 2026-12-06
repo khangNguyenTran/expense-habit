@@ -7,7 +7,7 @@ Status: **plan only, decisions confirmed.** Nothing is built yet. Next step: the
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.
 - **Scope:** one app with three tabs: Expenses, Habits and **Mood** (Mood added 2026-12-06).
-- **Backups:** saved to **iCloud Drive → KhangJournal** (on the PC: `C:\Users\vinhk\iCloudDrive\KhangJournal`).
+- **Backups:** saved to **iCloud Drive → KhangJournal** (on the PC: `%USERPROFILE%\iCloudDrive\KhangJournal`).
 - **Input:** quick manual entry only (no bank CSV, no receipt OCR).
 - **Hosting:** GitHub Pages, using your existing account.
 - **Currency:** **VND and SGD.**
