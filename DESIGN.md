@@ -133,7 +133,7 @@ Research shows that people open a budget app to answer one question: **"How much
 - **One month different** (a bonus, a late payment, a missed month): edit or delete that month's entry as normal. The repeat isn't affected.
 - **Stop:** turn the repeat off in Settings. Entries already added stay.
 - **The same feature works for regular expenses** like rent, phone and Netflix. Set them to repeat the same way, so the budget counts them without you typing them each month.
-- **No duplicates:** each repeat remembers the last month it added. Restoring a backup or opening the app on two devices never adds the same month twice.
+- **No duplicates:** each automatic entry gets a fixed id made of the repeat and the month (e.g. `rep-salary-2026-12`), not a random one. If a restore or a second device adds the same month again, it merges into the existing entry instead of doubling it. If you deleted that month's entry, it stays deleted.
 
 ### 2.4 Budgets (all in M1)
 
