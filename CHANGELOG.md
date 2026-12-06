@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.9 — 2026-12-06
+- **Swipe a habit:** left = **Done** (green), right = **Skip** (grey; the streak is kept). The row springs back.
+  - Count habits jump to their target, and quit habits go back to "clean".
+  - Undo is in the message.
+  - A short drag or a scroll does nothing.
+- **Edit button** at the top of each habit's screen, next to Back.
+- **Back goes where you came from**, and the button says where, e.g. "‹ Settings" after Settings → Budgets, "‹ Needs" after Needs → Food, "‹ Today" after opening a habit from Today.
+- **Emoji picker:** the emoji box on categories, habits and wallets opens a grid of emojis suited to each, plus "or type one".
+
 ## 0.3.6 — 2026-12-06
 - **One backup file:** `KhangJournal-backup.json` holds everything and is replaced each time, instead of a new dated file per backup.
   - **Safety check:** if a backup would hold less than half the records of the last one (e.g. after the phone's data was wiped), the app asks before replacing your good copy.

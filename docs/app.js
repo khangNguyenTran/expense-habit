@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.6";
+const VERSION = "0.3.9";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -15,7 +15,7 @@ const S = {
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid" },
   calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()) },
-  lastMood: null, daySheet: null, fold: {},
+  lastMood: null, daySheet: null, fold: {}, back: [],
   draft: { catId: null }, deviceId: null, lastBackup: null, persisted: null, day: Money.localDate(),
 };
 
@@ -277,6 +277,34 @@ async function applyRepeats() {
   toast("Added: " + due.map((e) => `${e.note || cat(e.categoryId).name} ${e.kind === "income" ? "+" : ""}${short(e.amount, e.currency)}`).join(", "));
 }
 
+// ---------- navigation ----------
+// Inner screens (budgets, a category, a habit…) remember where you came from, so Back returns there.
+function go(next) {
+  S.back.push({ tab: S.tab, view: S.view, habitView: S.habitView, y: scrollY });
+  S.tab = next.tab;
+  S.view = next.view || { name: "main" };
+  S.habitView = next.habitView || { name: "main" };
+  render();
+  scrollTo(0, 0);
+}
+function goBack() {
+  const prev = S.back.pop();
+  if (prev) Object.assign(S, { tab: prev.tab, view: prev.view, habitView: prev.habitView });
+  else { S.view = { name: "main" }; S.habitView = { name: "main" }; }
+  render();
+  scrollTo(0, prev?.y || 0);
+}
+function backButton() {
+  const p = S.back.at(-1);
+  let label;
+  if (!p) label = S.tab === "habits" ? "Habits" : "Money";
+  else if (p.tab === "money" && p.view.name !== "main")
+    label = { budgets: "Budgets", group: p.view.group === "need" ? "Needs" : "Wants" }[p.view.name] || "Back";
+  else if (p.tab === "habits" && p.habitView.name !== "main") label = "Back";
+  else label = { today: "Today", money: "Money", habits: "Habits", mood: "Mood", settings: "Settings" }[p.tab];
+  return `<button class="back" data-action="back">‹ ${label}</button>`;
+}
+
 // ---------- shared pieces ----------
 // A row you can swipe left to delete. `kind` says what it removes ("entries" or "moods").
 const swipeRow = (kind, id, action, inner) =>
@@ -444,7 +472,7 @@ function renderBudgets() {
       <div class="mid"><div class="row"><span>${esc(r.cat.name)}${r.cat.rollover ? ' <span class="small muted">🔁</span>' : ""}</span>
       <span class="amt small">${r.budgeted ? `${short(r.spent)} / ${short(r.available)}` : short(r.spent)}</span></div>${detail}</div></li>`;
   }).join("");
-  return `<button class="back" data-action="back">‹ Money</button><h1>Budgets</h1>
+  return `${backButton()}<h1>Budgets</h1>
     <p class="muted small" style="margin:-6px 0 12px">${monthLabel(m)} · a change applies from this month on · 🔁 = rolls over</p>
     <ul class="list"><li class="tap" data-action="edit-budget" data-id="__all"><span class="em">🎯</span>
       <div class="mid"><div>Overall budget</div><div class="small muted">${overall ? fmt(overall.amount, overall.currency) : "Not set: uses the sum of category budgets"}</div></div>
@@ -459,7 +487,7 @@ function renderCategory(id) {
     .reduce((s, e) => s + Money.entryValue(e, cur(), rate), 0);
   const now = sum(m), prev = sum(Money.addMonths(m, -1));
   const list = liveEntries().filter((e) => e.categoryId === id && Money.monthOf(e.date) === m);
-  return `<button class="back" data-action="back">‹ Money</button><h1>${esc(c.emoji)} ${esc(c.name)}</h1>
+  return `${backButton()}<h1>${esc(c.emoji)} ${esc(c.name)}</h1>
     <section class="card"><div class="row"><span>${monthLabel(m)}</span><b class="amt">${fmt(now)}</b></div>
     ${prev ? `<div class="row small muted"><span>Last month</span><span>${fmt(prev)} (${now >= prev ? "+" : ""}${Math.round(((now - prev) / prev) * 100)} %)</span></div>` : ""}</section>
     ${entryDays(list, "No entries this month.")}`;
@@ -468,7 +496,7 @@ function renderCategory(id) {
 function renderGroup(g) {
   const m = S.month, rows = calc().summary(m, today()).rows.filter((r) => r.cat.group === g);
   const total = rows.reduce((s, r) => s + r.spent, 0);
-  return `<button class="back" data-action="back">‹ Money</button><h1>${g === "need" ? "Needs" : "Wants"}</h1>
+  return `${backButton()}<h1>${g === "need" ? "Needs" : "Wants"}</h1>
     <p class="muted small" style="margin:-6px 0 12px">${monthLabel(m)} · ${fmt(total)}</p>
     <ul class="list">${rows.map((r) => `<li class="tap" data-action="view" data-view="category" data-id="${r.cat.id}">
       <span class="em">${esc(r.cat.emoji)}</span><div class="mid">${esc(r.cat.name)}</div>
@@ -552,10 +580,11 @@ function habitRow(h, d = today()) {
   }
   if (st.s === "skip") info = "Skipped today";
   const sk = Habits.streak(h, S.habitlogs, t);
-  return `<li><button class="hcheck" data-action="habit-tap" data-id="${h.id}" data-date="${d}" aria-label="Tick ${esc(h.name)}">${icon}</button>
+  return `<li class="hswipe" data-id="${h.id}" data-date="${d}"><div class="hsw-bg"><span class="hs-skip">⏭️ Skip</span><span class="hs-done">Done ✅</span></div>
+    <div class="sw"><button class="hcheck" data-action="habit-tap" data-id="${h.id}" data-date="${d}" aria-label="Tick ${esc(h.name)}">${icon}</button>
     <div class="mid tap" data-action="habit-open" data-id="${h.id}"><div>${esc(h.emoji)} ${esc(h.name)}</div><div class="small muted">${info}</div></div>
     ${sk.n ? `<span class="streak">🔥 ${sk.n}</span>` : ""}
-    <button class="more" data-action="day" data-date="${d}" aria-label="More for this day">⋯</button></li>`;
+    <button class="more" data-action="day" data-date="${d}" aria-label="More for this day">⋯</button></div></li>`;
 }
 
 async function setLog(h, date, status, count = 0) {
@@ -577,6 +606,27 @@ async function habitTap(h, date) {
       if (sk > 1) toast(`🔥 ${sk} in a row: ${h.name}`);
     }
   }
+}
+
+// Swipe left: mark done (count habits jump to their target, quit habits back to clean).
+async function habitDone(h, date) {
+  if (h.type === "money") { toast(`${h.name} ticks itself from your ${cat(h.categoryId).name} spending`); return; }
+  const st = Habits.dayState(h, S.habitlogs, date, today()).s;
+  if (st === "done") { toast(`${h.name} is already done`); return; }
+  if (h.type === "count") await setLog(h, date, "done", h.target);
+  else if (h.type === "quit") await setLog(h, date, null);
+  else await setLog(h, date, "done");
+  render(); refreshDay();
+  const sk = Habits.streak(h, S.habitlogs, today()).n;
+  toast(`✅ ${h.name}${sk > 1 ? ` · 🔥 ${sk} in a row` : ""}`, [{ label: "Undo", fn: async () => { await setLog(h, date, null); render(); } }]);
+}
+// Swipe right: skip (again to un-skip). A skip keeps the streak.
+async function habitSkip(h, date) {
+  const l = Habits.logOf(S.habitlogs, h, date);
+  const skipping = l?.status !== "skip";
+  await setLog(h, date, skipping ? "skip" : null, l?.count || 0);
+  render(); refreshDay();
+  toast(skipping ? `⏭️ ${h.name} skipped · the streak is kept` : `${h.name} not skipped`);
 }
 
 function habitList(hs, d) {
@@ -627,7 +677,7 @@ function renderHabitDetail(id) {
   const t = today(), logs = S.habitlogs, sk = Habits.streak(h, logs, t);
   const pct = (v) => (v === null ? "—" : Math.round(v * 100) + " %");
   const cell = habitCell(h);
-  return `<button class="back" data-action="habit-back">‹ Habits</button>
+  return `<div class="topbar">${backButton()}<button class="link" data-action="edit-habit" data-id="${h.id}">Edit</button></div>
     <h1>${esc(h.emoji)} ${esc(h.name)}</h1>
     <p class="muted small" style="margin:-6px 0 12px">${schedule(h)} · since ${dayLabel(h.start, true)}${h.archived ? " · archived" : ""}</p>
     <section class="card stats">
@@ -652,8 +702,9 @@ function openHabitSheet(id) {
     `<label class="chip"><input type="checkbox" name="d${i + 1}" ${(h.days || []).includes(i + 1) ? "checked" : ""} hidden><span>${n}</span></label>`).join("");
   const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${label}</option>`;
   sheet(`<h3>${id ? "Edit habit" : "New habit"}</h3>
-    <div style="display:flex;gap:8px"><label class="field" style="width:76px"><span>Emoji</span><input name="emoji" value="${esc(h.emoji)}"></label>
+    <div style="display:flex;gap:8px">${emojiField(h.emoji)}
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(h.name)}" placeholder="e.g. Read, Drink water"></label></div>
+    ${emojiPanel("habit")}
     <label class="field"><span>Repeat</span><select name="type">
       ${opt("daily", "Every day", h.type)}${opt("days", "Specific days", h.type)}${opt("weekly", "Some times a week", h.type)}
       ${opt("count", "A number each day (e.g. 8 glasses)", h.type)}${opt("quit", "Quit something (counts clean days)", h.type)}
@@ -976,8 +1027,9 @@ function openCatSheet(id) {
   const c = id ? cat(id) : { id: "", emoji: "🏷️", name: "", group: "want", keywords: [], hidden: false };
   const isIncome = c.group === "income";
   sheet(`<h3>${id ? "Edit category" : "New category"}</h3>
-    <div style="display:flex;gap:8px"><label class="field" style="width:76px"><span>Emoji</span><input name="emoji" value="${esc(c.emoji)}"></label>
+    <div style="display:flex;gap:8px">${emojiField(c.emoji)}
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(c.name)}"></label></div>
+    ${emojiPanel("category")}
     ${isIncome ? "" : `<label class="field"><span>Counts as</span><select name="group">
       <option value="need" ${c.group === "need" ? "selected" : ""}>Need</option>
       <option value="want" ${c.group === "want" ? "selected" : ""}>Want</option></select></label>`}
@@ -1128,8 +1180,9 @@ function openWalletSheet(id) {
   const w = id ? S.wallets.get(id) : { id: "", emoji: "👛", name: "", currency: cur(), opening: 0 };
   const now = id ? balances().get(id) || 0 : 0;
   sheet(`<h3>${id ? "Wallet" : "New wallet"}</h3>
-    <div style="display:flex;gap:8px"><label class="field" style="width:76px"><span>Emoji</span><input name="emoji" value="${esc(w.emoji)}"></label>
+    <div style="display:flex;gap:8px">${emojiField(w.emoji)}
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(w.name)}" placeholder="e.g. MoMo, Card, SGD cash"></label></div>
+    ${emojiPanel("wallet")}
     <label class="field"><span>Currency</span><select name="currency">
       <option value="VND" ${w.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${w.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label>
     <label class="field"><span>Balance right now</span><input name="balance" value="${plainAmount(now, w.currency)}" autocapitalize="off"></label>
@@ -1352,20 +1405,35 @@ function openBackupHelp() {
     <div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
 }
 
+// ---------- emoji picker (category, habit and wallet sheets) ----------
+const EMOJIS = {
+  category: "🍜 🍔 🍕 🍣 🍱 ☕ 🧋 🍺 🛒 🥦 🚕 🚌 🚇 ⛽ 🏍️ 🚗 🏠 💡 💧 📶 📱 🏥 💊 🦷 💪 💇 👨‍👩‍👧 👶 🐶 🎓 📚 ✏️ 🛍️ 👕 👟 💄 🎮 🎬 🎤 🎵 ⚽ 🎁 💐 🧧 ✈️ 🏨 🧳 🌴 📺 🎧 ☁️ 💳 💰 📈 🏦 💼 🎉 💵 🔧 🧾 ❓",
+  habit: "🏃 🚶 🚴 🏊 🧘 💪 🏋️ ⚽ 🏸 📖 ✍️ 🧠 🗣️ 🎸 🎹 💧 🥗 🍎 🥛 😴 🛏️ 🌅 🦷 🧴 🧹 🧺 💊 🚭 🍺 🧋 🥡 📵 💻 📚 🙏 🌱 🐶 💰 🛒 📝 ✅",
+  wallet: "💵 💳 🏦 👛 💰 🪙 📱 🐷 💎 🧧 🇻🇳 🇸🇬 💼 🏧",
+};
+const emojiField = (value) => `<label class="field" style="width:76px"><span>Emoji</span>
+  <button type="button" class="emoji-btn" data-action="emoji-open" aria-label="Choose emoji">${esc(value)}</button>
+  <input type="hidden" name="emoji" value="${esc(value)}"></label>`;
+const emojiPanel = (kind) => `<div class="emoji-pick" hidden>${EMOJIS[kind].split(" ").map((e) =>
+  `<button type="button" data-action="pick-emoji" data-e="${e}">${e}</button>`).join("")}
+  <input class="emoji-own" placeholder="or type one" maxlength="8" autocomplete="off"></div>`;
+function setEmoji(e) {
+  const f = $("#sheet form");
+  f.querySelector("[name=emoji]").value = e;
+  f.querySelector(".emoji-btn").textContent = e;
+}
+
 // ---------- events ----------
 async function onAction(el) {
   const a = el.dataset.action, id = el.dataset.id;
   switch (a) {
     case "tab":
-      S.tab = el.dataset.tab; S.view = { name: "main" }; S.habitView = { name: "main" }; S.draft = { catId: null };
+      S.tab = el.dataset.tab; S.view = { name: "main" }; S.habitView = { name: "main" }; S.draft = { catId: null }; S.back = [];
       render(); scrollTo(0, 0); break;
     case "month": S.month = Money.addMonths(S.month, Number(el.dataset.d)); render(); break;
-    case "view":
-      S.view = { name: el.dataset.view, id, group: el.dataset.group };
-      if (S.tab !== "money") S.tab = "money";
-      render(); scrollTo(0, 0); break;
-    case "back": S.view = { name: "main" }; render(); break;
-    case "goto-budgets": S.tab = "money"; S.view = { name: "budgets" }; render(); scrollTo(0, 0); break;
+    case "view": go({ tab: "money", view: { name: el.dataset.view, id, group: el.dataset.group } }); break;
+    case "back": goBack(); break;
+    case "goto-budgets": go({ tab: "money", view: { name: "budgets" } }); break;
     case "toggle-cur":
     case "set-cur": {
       const keep = $("#qe-text")?.value;
@@ -1385,6 +1453,8 @@ async function onAction(el) {
       $("#sheet").close(); render(); toast(`${w.name} deleted`); break;
     }
     case "export-csv": await exportCsv(); break;
+    case "emoji-open": { const pk = $("#sheet .emoji-pick"); pk.hidden = !pk.hidden; break; }
+    case "pick-emoji": setEmoji(el.dataset.e); $("#sheet .emoji-pick").hidden = true; break;
     case "backup-help": openBackupHelp(); break;
     case "lock-settings": openLockSheet(); break;
     case "lock-faceid": await addFaceId(); break;
@@ -1415,8 +1485,8 @@ async function onAction(el) {
     case "calmonth": S.calMonth[el.dataset.tab] = Money.addMonths(S.calMonth[el.dataset.tab], Number(el.dataset.d)); render(); break;
     case "day": openDaySheet(el.dataset.date); break;
     case "habit-tap": await habitTap(S.habits.get(id), el.dataset.date); render(); break;
-    case "habit-open": S.tab = "habits"; S.habitView = { name: "detail", id }; $("#sheet").close(); render(); scrollTo(0, 0); break;
-    case "habit-back": S.habitView = { name: "main" }; render(); break;
+    case "habit-open": $("#sheet").close(); go({ tab: "habits", habitView: { name: "detail", id } }); break;
+    case "habit-back": goBack(); break;
     case "edit-habit": openHabitSheet(id); break;
     case "delete-habit": {
       const h = S.habits.get(id);
@@ -1462,7 +1532,7 @@ async function onAction(el) {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-action]");
   // A tap right after a swipe, or on a row whose Delete is showing, only closes the row.
-  const row = ev.target.closest("li.swipe");
+  const row = ev.target.closest("li.swipe, li.hswipe");
   if (row && !ev.target.closest(".swipe-del") && (row.dataset.swiped || row.classList.contains("open"))) { closeSwipe(); return; }
   if (el) onAction(el).catch((err) => toast(err.message));
 });
@@ -1479,11 +1549,11 @@ function closeSwipe(except) {
   if (openRow !== except) openRow = null;
 }
 document.addEventListener("touchstart", (ev) => {
-  const li = ev.target.closest("li.swipe");
+  const li = ev.target.closest("li.swipe, li.hswipe");
   closeSwipe(li);
   if (!li || ev.target.closest(".swipe-del")) { swipe = null; return; }
   const t = ev.touches[0];
-  swipe = { li, row: li.querySelector(".sw"), x0: t.clientX, y0: t.clientY, dx: 0,
+  swipe = { li, row: li.querySelector(".sw"), x0: t.clientX, y0: t.clientY, dx: 0, habit: li.classList.contains("hswipe"),
     base: li.classList.contains("open") ? -SWIPE_BTN : 0, active: false };
 }, { passive: true });
 document.addEventListener("touchmove", (ev) => {
@@ -1491,14 +1561,31 @@ document.addEventListener("touchmove", (ev) => {
   const t = ev.touches[0], dx = t.clientX - swipe.x0, dy = t.clientY - swipe.y0;
   if (!swipe.active) {
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-    if (Math.abs(dy) > Math.abs(dx) || (dx > 0 && !swipe.base)) { swipe = null; return; } // scrolling, or a right swipe
+    // scrolling, or a right swipe on a delete row (habit rows use both directions)
+    if (Math.abs(dy) > Math.abs(dx) || (dx > 0 && !swipe.base && !swipe.habit)) { swipe = null; return; }
     swipe.active = true;
     swipe.row.style.transition = "none";
   }
   ev.preventDefault();
-  swipe.dx = Math.min(0, swipe.base + dx);
+  if (swipe.habit) {
+    swipe.dx = Math.max(-140, Math.min(140, dx));
+    swipe.li.classList.toggle("to-done", swipe.dx < 0);
+    swipe.li.classList.toggle("to-skip", swipe.dx > 0);
+    swipe.li.classList.toggle("armed", Math.abs(swipe.dx) >= HABIT_SWIPE);
+  } else swipe.dx = Math.min(0, swipe.base + dx);
   swipe.row.style.transform = `translateX(${swipe.dx}px)`;
 }, { passive: false });
+// Habit rows: past HABIT_SWIPE pixels, left marks it done and right skips it; the row springs back either way.
+const HABIT_SWIPE = 70;
+function swipe_habit(li, row, dx) {
+  if (!li.classList.contains("hswipe")) return false;
+  row.style.transform = "";
+  setTimeout(() => li.classList.remove("to-done", "to-skip", "armed"), 200);
+  const h = S.habits.get(li.dataset.id), d = li.dataset.date;
+  if (dx <= -HABIT_SWIPE) habitDone(h, d).catch((err) => toast(err.message));
+  else if (dx >= HABIT_SWIPE) habitSkip(h, d).catch((err) => toast(err.message));
+  return true;
+}
 document.addEventListener("touchend", () => {
   if (!swipe) return;
   const { li, row, dx, active } = swipe;
@@ -1507,6 +1594,7 @@ document.addEventListener("touchend", () => {
   row.style.transition = "";
   li.dataset.swiped = "1";
   setTimeout(() => delete li.dataset.swiped, 350);
+  if (swipe_habit(li, row, dx)) return;
   if (dx < -li.offsetWidth * 0.5) {
     row.style.transform = `translateX(${-li.offsetWidth}px)`;
     setTimeout(() => removeRecord(li.dataset.kind, li.dataset.id).catch((err) => toast(err.message)), 180);
@@ -1524,7 +1612,8 @@ document.addEventListener("submit", (ev) => {
 });
 // Remember which folded sections are open, so a redraw doesn't close them ("toggle" doesn't bubble: capture it).
 document.addEventListener("toggle", (ev) => { if (ev.target.dataset?.fold) S.fold[ev.target.dataset.fold] = ev.target.open; }, true);
-document.addEventListener("input", (ev) => { if (ev.target.id === "qe-text") updatePreview(); });
+document.addEventListener("input", (ev) => {
+  if (ev.target.classList.contains("emoji-own") && ev.target.value.trim()) setEmoji([...new Intl.Segmenter().segment(ev.target.value.trim())][0].segment); if (ev.target.id === "qe-text") updatePreview(); });
 document.addEventListener("change", async (ev) => {
   if (ev.target.id === "rate") {
     const v = Number(String(ev.target.value).replace(/[.,\s]/g, ""));

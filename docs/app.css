@@ -244,3 +244,23 @@ details.fold > summary::after { content: "▾"; margin-left: auto; font-size: 14
 details.fold[open] > summary::after { content: "▴"; }
 .habitmap h2 { text-transform: none; font-size: 15px; color: var(--fg); }
 .habitmap h2 .muted { font-weight: 400; font-size: 13px; }
+
+/* emoji picker */
+.emoji-btn { width: 100%; min-height: 44px; font-size: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 0; }
+.emoji-pick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 12px; padding: 8px; margin: -4px 0 12px; }
+.emoji-pick button { border: 0; background: none; font-size: 24px; height: 40px; border-radius: 8px; padding: 0; }
+.emoji-pick button:active { background: var(--track); }
+.emoji-pick .emoji-own { grid-column: 1 / -1; margin-top: 6px; min-height: 40px; }
+
+/* habit rows: swipe left = done, swipe right = skip */
+ul.list li.hswipe { padding: 0; position: relative; overflow: hidden; display: block; }
+li.hswipe .sw { display: flex; align-items: center; gap: 10px; padding: 6px 14px; min-height: 52px; background: var(--card);
+  position: relative; z-index: 1; transition: transform .2s ease; }
+.hsw-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 18px;
+  font-weight: 600; color: #fff; background: var(--track); }
+.hsw-bg span { opacity: 0; transition: opacity .1s; }
+li.to-done .hsw-bg { background: var(--g3); } li.to-done .hs-done { opacity: .6; }
+li.to-skip .hsw-bg { background: #8e8e93; } li.to-skip .hs-skip { opacity: .6; }
+li.armed.to-done .hs-done, li.armed.to-skip .hs-skip { opacity: 1; }
+.topbar { display: flex; justify-content: space-between; align-items: center; }
