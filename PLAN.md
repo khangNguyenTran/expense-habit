@@ -2,17 +2,17 @@
 
 The app is named **KhangJournal** (renamed 2026-12-06 from "Expense & Habit"). It has three parts: expenses, habits and mood.
 
-Status: **plan only, decisions confirmed.** Nothing is built yet. Next step: the M0 spike.
+Status: **M0 spike live (0.0.3); design agreed in DESIGN.md.** Next: the M0 iPhone test results, then M1.
 
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.
-- **Scope:** one app with three tabs: Expenses, Habits and **Mood** (Mood added 2026-12-06).
+- **Scope:** tabs 🏠 Today, 💰 Money, ✅ Habits, 🙂 Mood, ⚙️ Settings, all in English. The full design is in DESIGN.md.
 - **Backups:** saved to **iCloud Drive → KhangJournal → Data** (on the PC: `%USERPROFILE%\iCloudDrive\KhangJournal\Data`).
 - **Input:** quick manual entry only (no bank CSV, no receipt OCR).
 - **Hosting:** GitHub Pages, using your existing account.
 - **Currency:** **VND and SGD.**
-- **Categories:** the starter list below.
-- **Budgets:** monthly budgets per category, included in the first version (M1).
+- **Categories:** Food (incl. drinks), Commute, Home, Health, Family, Education (Needs); Shopping, Fun, Gifts, Travel, Subscriptions, Other (Wants); plus Income.
+- **Budgets:** monthly per category plus overall, with **rollover** and 50/30/20 bars, all in M1.
 
 ## The hard part: getting data from the phone to the PC
 
@@ -37,7 +37,7 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 
 ## MVP features
 
-**The detailed design of the three tabs is in [DESIGN.md](DESIGN.md)** (2026-12-06, being reviewed): the Money tab with its summary panel, categories and budgets; the Habits tab; and the Mood tab. It's based on research into popular apps.
+**The detailed design is in [DESIGN.md](DESIGN.md)** (agreed 2026-12-06): the Money tab with its summary panel, categories and budgets; the Habits tab; and the Mood tab. It's based on research into popular apps.
 Still true from earlier rounds:
 - **Quick entry:** `45k pho`, `1tr2`, `1.5tr`, `4.50` (S$). k/tr/m always mean VND. The category guess learns from your keywords.
 - **Currencies:** VND + SGD. You pick the default currency on first open; the rate is set manually and stored on each entry.
@@ -108,7 +108,8 @@ Backups get a schema number. Each tab that adds a new kind of data (habits in M2
 1. **Phone:** iPhone.
 2. **Hosting:** GitHub Pages, using your existing account.
 3. **Currency:** VND and SGD. **You choose the default (VND or SGD)** the first time the app opens, and can change it in Settings or with the chip next to the entry box. You set the exchange rate yourself.
-4. **Categories:** the starter list as planned.
-5. **Budgets:** monthly per-category budgets in M1.
+4. **Categories:** the 12 in DESIGN.md §2.2, English names, each marked Need or Want.
+5. **Budgets:** monthly per-category budgets with rollover and the 50/30/20 bars, in M1.
+6. **Today tab:** yes. **Habits:** new habits default to daily; streak only (no strength %); the first habit is Jogging on Sat + Sun afternoons. **Mood:** the 5 faces only, optional tags, no note. **Photos:** later.
 
 Repo: https://github.com/khangNguyenTran/expense-habit (public; it holds code only). The phone app is served from `docs/` at https://khangnguyentran.github.io/expense-habit/
