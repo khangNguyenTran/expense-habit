@@ -1,5 +1,9 @@
 # Changelog
 
+## Planning — 2026-12-06
+- DESIGN.md: researched design of the Money tab (summary panel "left to spend", safe per day, pace, 50/30/20 bars, a Vietnamese + English starter category list, budgets with optional rollover), the Habits tab (5 habit types, forgiving streaks plus a habit strength score) and the Mood tab (Daylio-style 5-face check-in, tags and feelings, year in pixels, insights, journal).
+- Backups now go to iCloud Drive → KhangJournal → Data; the PC import reads that folder.
+
 ## 0.0.3 — 2026-12-06
 - Renamed the app to **KhangJournal** (home-screen name, title, backup files `KhangJournal-backup-….json`). Backups made before the rename still import.
 - PC import with no file given imports every backup in `iCloudDrive\KhangJournal`.

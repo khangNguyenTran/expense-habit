@@ -7,7 +7,7 @@ Status: **plan only, decisions confirmed.** Nothing is built yet. Next step: the
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.
 - **Scope:** one app with three tabs: Expenses, Habits and **Mood** (Mood added 2026-12-06).
-- **Backups:** saved to **iCloud Drive → KhangJournal** (on the PC: `%USERPROFILE%\iCloudDrive\KhangJournal`).
+- **Backups:** saved to **iCloud Drive → KhangJournal → Data** (on the PC: `%USERPROFILE%\iCloudDrive\KhangJournal\Data`).
 - **Input:** quick manual entry only (no bank CSV, no receipt OCR).
 - **Hosting:** GitHub Pages, using your existing account.
 - **Currency:** **VND and SGD.**
@@ -37,47 +37,11 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 
 ## MVP features
 
-### Expenses tab (phone)
-- **One quick-entry box:** you type `45k pho` and get 45,000 ₫ under the Food category. Press Enter to save. Undo is in the toast that confirms the save.
-  - Amount shorthands: `45k`, `45`, `1tr2` (1,200,000), `1.5tr`, `1tr`, `45.000`, `45,000`, `2m`.
-  - Note text works with or without Vietnamese accents (`phở` = `pho`).
-  - **The category guess learns from you.** The first time, you pick the category. After that, the same keyword picks it automatically.
-  - Optional date words: `hôm qua` / `hqua` / `yesterday` means yesterday's date.
-- **Two currencies, VND and SGD:**
-  - **Default currency setting: VND or SGD.** The app asks the first time it opens, and you can change it any time in Settings.
-    - New entries with no currency marker use the default.
-    - Totals, budgets and charts are shown in the default.
-    - There's also a small ₫ / S$ chip next to the entry box. Tapping it changes the same setting, so you can switch when you travel without opening Settings.
-  - **Currency markers:** `5sgd`, `s$5`, `$5` and `5$` mean SGD. `45k`, `1tr2` and `₫` mean VND. `k` and `tr` always mean VND. A marker always beats the default.
-  - **Dots and commas depend on the currency.** In VND they separate thousands (`45.000` = 45,000 ₫). In SGD `.` is the decimal point (`4.50` = S$4.50).
-  - **Changing the default doesn't change your data.** Every entry keeps its own currency. Budgets keep the currency they were set in. Totals and budget bars are just converted into the new default with the rate.
-  - **Exchange rate:** a rate you set in Settings (e.g. 1 S$ = 19,500 ₫). There's no online lookup, so it works offline. **Each entry keeps its original amount and the rate at the time you saved it**, so changing the rate later doesn't rewrite past months.
-  - Lists show each entry in its own currency. Day and month totals are converted to the default currency.
-- **Today list:** today's entries and the day total. Tap an entry to edit it, swipe to delete it.
-- **Monthly budgets (in the first version):**
-  - Set a monthly budget per category (in VND or SGD) plus an optional overall budget.
-  - The month view shows one bar per category: spent vs budget, with the amount left.
-  - The bar turns amber at 80 % and red at 100 %.
-  - When a save takes a category past 80 % or 100 %, the confirmation toast says so ("Food: 92 % of budget").
-  - Categories with no budget just show what was spent.
-  - Budgets repeat every month until you change them. A change applies from the current month onwards; past months keep their old budget.
-- **Categories:** a starter set (Food, Coffee, Transport, Shopping, Bills, Health, Fun, Other) that you can rename and add to. Income entries too, written `+5tr lương`.
-
-### Habits tab (phone)
-- **Habit types:** a daily check, N times per week (e.g. gym 3×/week), and a count (e.g. 8 glasses of water, tap +1).
-- **Today screen:** one row per habit. Tap to tick it off; a count habit shows its progress (5/8).
-- **Streaks:** the current and best streak. A weekly habit's streak counts weeks.
-- **Calendar heatmap:** one per habit, showing the last 3 months.
-
-### Mood tab (phone)
-- **One-tap check-in:** five faces (😞 🙁 😐 🙂 😄) for mood levels 1–5.
-  - Several check-ins a day are allowed. The day's mood is their average.
-- **Tags (optional):** tap chips for what affected your mood, e.g. Slept well, Work, Family, Friends, Exercise, Sick, Stress. You can edit the list.
-- **Note (optional):** a few lines about the day, which is the "journal" part of KhangJournal. Notes can be searched.
-- **Year in pixels:** a calendar with one square per day, coloured by that day's mood.
-- **Simple insights:**
-  - average mood per tag ("Exercise days: 4.1, other days: 3.3");
-  - the mood trend over the last 30 days.
+**The detailed design of the three tabs is in [DESIGN.md](DESIGN.md)** (2026-12-06, being reviewed): the Money tab with its summary panel, categories and budgets; the Habits tab; and the Mood tab. It's based on research into popular apps.
+Still true from earlier rounds:
+- **Quick entry:** `45k pho`, `1tr2`, `1.5tr`, `4.50` (S$). k/tr/m always mean VND. The category guess learns from your keywords.
+- **Currencies:** VND + SGD. You pick the default currency on first open; the rate is set manually and stored on each entry.
+- **Budgets:** monthly budgets per category plus an overall one, amber at 80 % and red at 100 %, in M1.
 
 ### Data safety (phone)
 - **Persistent storage:** the app asks the browser for persistent storage so the browser doesn't clear the data on its own.
@@ -120,10 +84,10 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 
   This checks the uncertain parts on your actual phone before any real UI is built: install, offline use, sharing files and keeping storage.
   You'll do the phone steps. I'll set up the repo and the page.
-- **M1:** Expenses tab: the quick-entry parser (VND + SGD) with its tests, the today list, categories, **monthly budgets with warnings**, settings (default currency VND/SGD, rate) and backup/restore.
-- **M2:** Habits tab with check, weekly and count habits, streaks and the heatmap.
-- **M3:** Mood tab with check-ins, tags, notes, year in pixels and insights.
-- **M4:** PC exe with import from `iCloudDrive\KhangJournal`, expense reports (incl. budget vs actual), habit and mood reports, and CSV export.
+- **M1:** Money tab: bottom tab bar, quick entry (VND + SGD) with categories and auto-guess, the **summary panel**, **monthly budgets with warnings**, Settings and backup/restore. See DESIGN.md §1.
+- **M2:** Habits tab: Today screen, habit types, streak and strength, heatmap. See DESIGN.md §2.
+- **M3:** Mood tab: check-in flow, tags and feelings, year in pixels, insights, journal list. See DESIGN.md §3.
+- **M4:** PC exe with import from `iCloudDrive\KhangJournal\Data`, expense reports (incl. budget vs actual), habit and mood reports, and CSV export.
 - **M5:** Extras: the mood/habit/spending links, recurring expenses, app lock, and maybe Tailscale sync.
 
 Backups get a schema number. Each tab that adds a new kind of data (habits in M2, moods in M3) raises it. Older backups still import.

@@ -4,7 +4,7 @@ Same merge rule as docs/merge.js: match by id, the newer updated_at wins,
 deleted entries stay as tombstones. Importing the same file twice changes nothing,
 so it is safe to import every backup in the folder each time.
 
-    python pc\\import_backup.py                 imports all backups in iCloudDrive\\KhangJournal
+    python pc\\import_backup.py                 imports all backups in iCloudDrive\\KhangJournal\\Data
     python pc\\import_backup.py <backup.json>   imports just these files
 """
 import json
@@ -16,7 +16,7 @@ APP = "khangjournal"
 OLD_APPS = ("expense-habit",)  # backups made before the rename
 SCHEMA = 1
 DB_PATH = Path(__file__).resolve().parent.parent / "tracker.db"
-BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal"
+BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal" / "Data"
 
 FIELDS = ("id", "created_at", "updated_at", "deleted", "amount", "currency", "note", "date")
 
