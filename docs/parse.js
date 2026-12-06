@@ -158,7 +158,7 @@
   function walletFor(name, wallets) {
     const f = fold(name);
     if (!f) return null;
-    const live = wallets.filter((w) => !w.deleted && !w.archived);
+    const live = wallets.filter((w) => !w.deleted);
     return (live.find((w) => fold(w.name) === f) || live.find((w) => fold(w.name).startsWith(f)))?.id || null;
   }
 

@@ -116,7 +116,7 @@ test("@wallet token", () => {
   const got = parseEntry("@momo 45k pho", "VND");
   assert.strictEqual(got.wallet, "momo");
   assert.strictEqual(got.note, "pho");
-  const wallets = [{ id: "cash", name: "Cash" }, { id: "momo", name: "MoMo" }, { id: "old", name: "Old card", archived: true }];
+  const wallets = [{ id: "cash", name: "Cash" }, { id: "momo", name: "MoMo" }, { id: "old", name: "Old card", deleted: true }];
   assert.strictEqual(walletFor("mo", wallets), "momo");
   assert.strictEqual(walletFor("CASH", wallets), "cash");
   assert.strictEqual(walletFor("old", wallets), null);

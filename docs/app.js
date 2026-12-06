@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.2";
+const VERSION = "0.3.3";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -841,8 +841,8 @@ function renderSettings() {
       <span class="amt ${r.kind === "income" ? "in" : ""}">${r.kind === "income" ? "+" : ""}${short(r.amount, r.currency)}</span></li>`).join("")
       : `<li class="empty small">Nothing yet. Save your salary and tap Repeat, or add one here.</li>`}
       <li class="tap" data-action="edit-repeat" data-id=""><span class="em">＋</span><div class="mid link">Add repeating entry</div></li></ul>
-    <h2>Wallets</h2><ul class="list">${liveWallets(true).map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}">
-      <span class="em">${esc(w.emoji)}</span><div class="mid"><div>${esc(w.name)}${w.archived ? ' <span class="small muted">(archived)</span>' : ""}</div>
+    <h2>Wallets</h2><ul class="list">${liveWallets().map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}">
+      <span class="em">${esc(w.emoji)}</span><div class="mid"><div>${esc(w.name)}</div>
       <div class="small muted">${w.currency}${w.id === defaultWallet() ? " · default for new entries" : ""}</div></div><span class="chev">›</span></li>`).join("")}
       <li class="tap" data-action="edit-wallet" data-id=""><span class="em">＋</span><div class="mid link">Add wallet</div></li></ul>
     <p class="small muted" style="margin:-6px 4px 12px">Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>.</p>
@@ -1063,8 +1063,8 @@ async function restore(file) {
 }
 
 // ---------- wallets and transfers ----------
-const liveWallets = (withArchived) => [...S.wallets.values()]
-  .filter((w) => !w.deleted && (withArchived || !w.archived))
+const liveWallets = () => [...S.wallets.values()]
+  .filter((w) => !w.deleted)
   .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 const defaultWallet = () => {
   const d = S.settings?.defaultWallet;
@@ -1072,7 +1072,7 @@ const defaultWallet = () => {
 };
 const wallet = (id) => S.wallets.get(id) || { id, emoji: "👛", name: "Wallet", currency: cur() };
 function walletSelect(name, selected, label = "Wallet") {
-  const ws = liveWallets(true).filter((w) => !w.archived || w.id === selected);
+  const ws = liveWallets();
   if (ws.length < 2 && name === "walletId") return "";
   return `<label class="field"><span>${label}</span><select name="${name}">${ws.map((w) =>
     `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(w.emoji + " " + w.name)} (${w.currency})</option>`).join("")}</select></label>`;
@@ -1080,7 +1080,7 @@ function walletSelect(name, selected, label = "Wallet") {
 // Once only: Cash and Bank in the default currency.
 async function ensureWallets() {
   if (await DB.getMeta("seeded_wallets")) return;
-  if (!liveWallets(true).length) await save("wallets", Defaults.starterWallets(cur()));
+  if (!liveWallets().length) await save("wallets", Defaults.starterWallets(cur()));
   if (!S.settings.defaultWallet) await saveSettings({ defaultWallet: "cash" });
   await DB.setMeta("seeded_wallets", true);
 }
@@ -1098,7 +1098,7 @@ function walletsCard() {
 }
 
 function openWalletSheet(id) {
-  const w = id ? S.wallets.get(id) : { id: "", emoji: "👛", name: "", currency: cur(), opening: 0, archived: false };
+  const w = id ? S.wallets.get(id) : { id: "", emoji: "👛", name: "", currency: cur(), opening: 0 };
   const now = id ? balances().get(id) || 0 : 0;
   sheet(`<h3>${id ? "Wallet" : "New wallet"}</h3>
     <div style="display:flex;gap:8px"><label class="field" style="width:76px"><span>Emoji</span><input name="emoji" value="${esc(w.emoji)}"></label>
@@ -1108,7 +1108,6 @@ function openWalletSheet(id) {
     <label class="field"><span>Balance right now</span><input name="balance" value="${plainAmount(now, w.currency)}" autocapitalize="off"></label>
     <p class="small muted">Enter what's really in it today; the app takes it from there. Change it any time to correct the balance.</p>
     <label class="check"><input type="checkbox" name="isDefault" ${w.id && w.id === defaultWallet() ? "checked" : ""}> Default for new entries</label>
-    ${id ? `<label class="check"><input type="checkbox" name="archived" ${w.archived ? "checked" : ""}> Archive (hide it; old entries keep it)</label>` : ""}
     ${actions(id && id !== defaultWallet() ? `<button type="button" class="btn danger" data-action="delete-wallet" data-id="${id}">Delete</button>` : "")}`,
   async (fd) => {
     const name = String(fd.get("name")).trim();
@@ -1120,7 +1119,7 @@ function openWalletSheet(id) {
     const base = id ? Money.convert(w.opening || 0, w.currency, currency, S.settings.rate) : 0;
     const nowIn = id ? Money.convert(now, w.currency, currency, S.settings.rate) : 0;
     const [saved] = await save("wallets", [{ ...w, id: w.id || uuid(), emoji: String(fd.get("emoji")).trim() || "👛", name, currency,
-      opening: Math.round((base + (want - nowIn)) * 100) / 100, archived: fd.get("archived") === "on", order: w.order ?? liveWallets(true).length }]);
+      opening: Math.round((base + (want - nowIn)) * 100) / 100, archived: false, order: w.order ?? liveWallets().length }]);
     if (fd.get("isDefault") === "on" && saved.id !== defaultWallet()) await saveSettings({ defaultWallet: saved.id });
   });
 }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.3 — 2026-12-06
+- **Removed the Archive option for wallets** (you reported a bug in it). Wallets archived earlier show again, and saving one clears the old flag. Delete still works. Habits keep their Archive option.
+
 ## 0.3.2 — 2026-12-06
 - **Fix: saving a wallet did nothing** when its balance was below zero (e.g. spending from Bank before setting its real balance).
   - The box was pre-filled with a minus amount, which the amount reader rejected.

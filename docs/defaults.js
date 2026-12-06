@@ -78,8 +78,8 @@
 
   // Where money sits. The default currency is the one picked on first open.
   const starterWallets = (currency) => [
-    { id: "cash", emoji: "💵", name: "Cash", currency, opening: 0, order: 0, archived: false },
-    { id: "bank", emoji: "🏦", name: "Bank", currency, opening: 0, order: 1, archived: false },
+    { id: "cash", emoji: "💵", name: "Cash", currency, opening: 0, order: 0 },
+    { id: "bank", emoji: "🏦", name: "Bank", currency, opening: 0, order: 1 },
   ];
 
   const api = { starterCategories, starterHabit, moodTags, starterWallets, keywordUpdates, KEYWORDS_VERSION };
