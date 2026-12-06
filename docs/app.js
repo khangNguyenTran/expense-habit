@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.3.12";
+const VERSION = "0.3.13";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -913,7 +913,9 @@ function renderSettings() {
       <span class="em">${esc(w.emoji)}</span><div class="mid"><div>${esc(w.name)}</div>
       <div class="small muted">${w.currency}${w.id === defaultWallet() ? " · default for new entries" : ""}</div></div><span class="chev">›</span></li>`).join("")}
       <li class="tap" data-action="edit-wallet" data-id=""><span class="em">＋</span><div class="mid link">Add wallet</div></li></ul>
-    <p class="small muted" style="margin:-6px 4px 12px">Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>.</p>
+    <p class="small muted" style="margin:-6px 4px 12px">${liveWallets().length > 1
+      ? "Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>."
+      : "One wallet for everything. Add another only if you want to keep money apart (e.g. SGD)."}</p>
     <h2>Privacy</h2><ul class="list"><li class="tap" data-action="lock-settings"><span class="em">🔒</span>
       <div class="mid"><div>App lock</div><div class="small muted">${S.lock ? "On: passcode" + (S.lock.credId ? " + Face ID" : "") : "Off"}</div></div><span class="chev">›</span></li></ul>
     <h2>Habits</h2><ul class="list">${liveHabits(true).map((h) => `<li class="tap" data-action="edit-habit" data-id="${h.id}">
@@ -1159,12 +1161,41 @@ function walletSelect(name, selected, label = "Wallet") {
   return `<label class="field"><span>${label}</span><select name="${name}">${ws.map((w) =>
     `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(w.emoji + " " + w.name)} (${w.currency})</option>`).join("")}</select></label>`;
 }
-// Once only: Cash and Bank in the default currency.
+// Once only: one wallet in the default currency.
 async function ensureWallets() {
-  if (await DB.getMeta("seeded_wallets")) return;
-  if (!liveWallets().length) await save("wallets", Defaults.starterWallets(cur()));
-  if (!S.settings.defaultWallet) await saveSettings({ defaultWallet: "cash" });
-  await DB.setMeta("seeded_wallets", true);
+  if (!(await DB.getMeta("seeded_wallets"))) {
+    if (!liveWallets().length) await save("wallets", Defaults.starterWallets(cur()));
+    if (!S.settings.defaultWallet) await saveSettings({ defaultWallet: "cash" });
+    await DB.setMeta("seeded_wallets", true);
+  }
+  await mergeCashAndBank();
+}
+
+// Once only (0.3.13): the old starter wallets Cash and Bank become one wallet, "Wallet".
+// Bank's entries move over, the two opening balances add up, and Cash <-> Bank transfers go away
+// (they would now be from the wallet to itself). Wallets you made yourself are left alone.
+async function mergeCashAndBank() {
+  if (await DB.getMeta("merged_cash_bank")) return;
+  const cash = S.wallets.get("cash"), bank = S.wallets.get("bank");
+  if (cash && !cash.deleted && bank && !bank.deleted) {
+    const moved = [];
+    for (const e of S.entries.values()) {
+      if (e.deleted) continue;
+      const from = e.walletId === "bank" ? "cash" : e.walletId, to = e.toWalletId === "bank" ? "cash" : e.toWalletId;
+      const fromId = from || defaultWallet();
+      if (e.kind === "transfer" && fromId === "cash" && to === "cash") moved.push({ ...e, deleted: true });
+      else if (from !== e.walletId || to !== e.toWalletId) moved.push({ ...e, walletId: from, toWalletId: to });
+    }
+    if (moved.length) await save("entries", moved);
+    const opening = (cash.opening || 0) + Money.convert(bank.opening || 0, bank.currency, cash.currency, S.settings.rate);
+    await save("wallets", [
+      { ...cash, opening: Math.round(opening * 100) / 100,
+        ...(cash.name === "Cash" ? { name: "Wallet", emoji: "👛" } : {}) },
+      { ...bank, deleted: true },
+    ]);
+    if (S.settings.defaultWallet === "bank") await saveSettings({ defaultWallet: "cash" });
+  }
+  await DB.setMeta("merged_cash_bank", true);
 }
 const balances = () => Money.walletBalances([...S.wallets.values()], [...S.entries.values()], S.settings.rate, defaultWallet());
 
@@ -1173,10 +1204,11 @@ function walletsCard() {
   if (!ws.length) return "";
   const bal = balances();
   const total = ws.reduce((s, w) => s + Money.convert(bal.get(w.id) || 0, w.currency, cur(), S.settings.rate), 0);
-  return `<h2 class="row"><span>Wallets</span><span class="amt">${fmt(total)}</span></h2>
+  const one = ws.length === 1;
+  return `<h2 class="row"><span>${one ? "Balance" : "Wallets"}</span><span class="amt">${one ? "" : fmt(total)}</span></h2>
     <ul class="list">${ws.map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}"><span class="em">${esc(w.emoji)}</span>
       <div class="mid">${esc(w.name)}</div><span class="amt ${(bal.get(w.id) || 0) < 0 ? "neg" : ""}">${fmt(bal.get(w.id) || 0, w.currency)}</span></li>`).join("")}
-      <li class="tap" data-action="transfer"><span class="em">⇄</span><div class="mid link">Move money between wallets</div></li></ul>`;
+      ${one ? "" : `<li class="tap" data-action="transfer"><span class="em">⇄</span><div class="mid link">Move money between wallets</div></li>`}</ul>`;
 }
 
 function openWalletSheet(id) {

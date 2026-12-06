@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.13 — 2026-12-06
+- **Cash and Bank are merged into one wallet, "Wallet" 👛.** This happens once, on your phone.
+  - Bank's entries move over, the two balances add up, and Cash ↔ Bank transfers are removed. Totals and spending are unchanged.
+  - Wallets you added yourself (e.g. SGD) stay.
+  - New installs start with just the one wallet.
+- **With one wallet the Money tab shows a single "Balance" row**, without wallet choices or "Move money". These come back if you add a second wallet.
+
 ## 0.3.12 — 2026-12-06
 - **Nothing moves while you edit.** Safari closes its dropdown menu if anything scrolls while it's open, which made long menus (categories) hard to use.
   - While an edit window is open, the page behind it can't scroll.
