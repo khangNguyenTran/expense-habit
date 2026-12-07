@@ -9,7 +9,54 @@
       "sinh tố", "nước mía", "nước", "bia", "beer", "kopi", "teh", "milo", "starbucks", "highlands", "phúc long", "cộng",
       "katinat", "the coffee house", "gongcha", "koi", "lunch", "dinner", "breakfast", "brunch", "ăn sáng", "ăn trưa",
       "ăn tối", "ăn", "grabfood", "shopeefood", "baemin", "foodpanda", "deliveroo", "kfc", "mcdonald", "lotteria",
-      "jollibee", "pizza", "sushi", "ramen", "dimsum", "bánh", "kem", "ice cream", "groceries", "food"]],
+      "jollibee", "pizza", "sushi", "ramen", "dimsum", "bánh", "kem", "ice cream", "groceries", "food",
+      // fruit; short words that clash once accents are dropped (mẹ/me, bố/bơ, quà/quả, đưa/dừa) need trái/quả in front
+      "táo", "cam", "chuối", "xoài", "nho", "bưởi", "quýt", "chanh", "chanh dây", "mít", "đu đủ", "thanh long",
+      "sầu riêng", "măng cụt", "chôm chôm", "mãng cầu", "hồng xiêm", "vú sữa", "kiwi", "thơm", "khóm", "dưa hấu",
+      "dưa lưới", "dâu tây", "nước dừa", "trái dừa", "quả dừa", "trái dứa", "quả dứa", "trái bơ", "quả bơ", "trái lê",
+      "quả lê", "trái ổi", "quả ổi", "trái mận", "quả mận", "trái vải", "quả vải", "quả nhãn", "trái nhãn", "long nhãn",
+      "trái", "fruit", "fruits", "apple", "banana", "orange", "mango", "grape", "grapes", "watermelon", "durian",
+      "pineapple", "papaya", "strawberry", "strawberries", "berries", "pear", "peach", "lychee", "longan", "rambutan",
+      "mangosteen", "dragon fruit", "guava", "jackfruit", "coconut", "avocado",
+      // Vietnamese dishes (cha/so/de/gio/goi/long/lon/cua alone mean cha, số, để, giờ, gói, ... so only compounds)
+      "bánh xèo", "bánh khọt", "bánh canh", "bánh bèo", "bánh bột lọc", "bánh tráng", "bánh tráng trộn", "bánh tráng nướng",
+      "bánh bao", "bánh flan", "bánh ngọt", "bánh kem", "bánh pía", "bánh chưng", "bánh tét", "bánh đa", "bánh giò",
+      "bánh hỏi", "bánh ướt", "bánh căn", "bánh mì que", "bò kho", "bò bía", "bò lá lốt", "bò né", "bít tết", "gỏi cuốn",
+      "gỏi gà", "gỏi ngó sen", "chả giò", "chả cá", "chả lụa", "giò lụa", "nem", "nem rán", "nem nướng", "mì quảng",
+      "cao lầu", "bún riêu", "bún mắm", "bún đậu", "bún đậu mắm tôm", "bún thịt nướng", "bún cá", "bún mọc", "bún măng",
+      "hủ tiếu nam vang", "miến", "miến gà", "phở cuốn", "phở gà", "phở bò", "cháo lòng", "cháo gà", "cháo vịt", "bột chiên",
+      "há cảo", "sủi cảo", "xíu mại", "cơm chiên", "cơm rang", "cơm gà", "cơm văn phòng", "cơm bình dân", "cơm niêu",
+      "cơm hộp", "cơm sườn", "cơm phần", "lẩu thái", "lẩu dê", "lẩu gà", "lẩu bò", "lẩu cá", "ốc", "hải sản", "tôm",
+      "ghẹ", "cua biển", "cua rang", "mực", "nghêu", "sò điệp", "sò huyết", "hàu", "gà", "gà rán", "gà nướng", "vịt",
+      "vịt quay", "heo quay", "heo", "thịt heo", "thịt lợn", "thịt bò", "thịt gà", "thịt dê", "sườn", "sườn nướng",
+      "đậu hũ", "đậu phụ", "tào phớ", "xiên que", "bánh tráng cuốn", "đồ ăn", "thức ăn", "đồ ăn vặt", "đồ nhậu",
+      // ingredients and groceries
+      "rau củ", "rau muống", "cải", "cà chua", "cà rốt", "khoai", "khoai tây", "khoai lang", "khoai tây chiên", "bắp",
+      "bỏng ngô", "nấm kim châm", "nấm rơm", "hành tây", "gạo", "mì gói", "mì tôm", "gia vị", "dầu ăn",
+      "nước mắm", "nước tương", "xì dầu", "tương ớt", "muối", "bột ngọt", "trứng gà", "trứng vịt", "hạt điều",
+      "đậu phộng", "ngũ cốc", "bánh quy", "kẹo", "socola", "sô cô la", "sữa tươi", "sữa chua", "sữa bột", "hộp sữa",
+      "vinamilk", "th true milk", "yaourt",
+      // drinks
+      "đồ uống", "nước ngọt", "nước suối", "nước ép", "nước cam", "coca", "pepsi", "sting", "red bull",
+      "lavie", "aquafina", "trà chanh", "trà đào", "trà tắc", "matcha", "cacao", "bạc xỉu", "cà phê sữa", "cà phê muối",
+      "cf", "latte", "cappuccino", "espresso", "americano", "juice", "smoothie", "soda", "coke", "milk tea", "bubble tea",
+      "boba", "mixue", "tocotoco", "ding tea", "passio", "trung nguyên", "ông bầu", "liho", "playmade", "chagee",
+      // VN restaurant chains and convenience stores
+      "pizza 4p", "pizza hut", "domino", "haidilao", "gogi", "king bbq", "manwah", "kichi kichi", "phở 24", "phở thìn",
+      "popeyes", "texas chicken", "burger king", "subway", "circle k", "gs25", "ministop", "familymart", "family mart",
+      "7-eleven", "7eleven", "kingfoodmart", "tiệm bánh", "bakery", "abc bakery", "tous les jours", "paris baguette",
+      // Singapore food
+      "chicken rice", "nasi lemak", "laksa", "char kway teow", "kaya toast", "roti prata", "prata", "bak kut teh",
+      "mee goreng", "mee pok", "bak chor mee", "hokkien mee", "wanton mee", "satay", "chilli crab", "fish soup",
+      "yong tau foo", "economic rice", "cai fan", "mala", "xiao long bao", "din tai fung", "ya kun", "toast box",
+      "old chang kee", "bengawan solo", "breadtalk", "kopitiam", "food court", "foodcourt", "koufu", "kopi o",
+      "teh tarik", "milo dinosaur", "don don donki", "donki",
+      // English words
+      "meal", "eat", "eating", "dining", "restaurant", "takeaway", "delivery food", "noodle", "noodles", "rice",
+      "chicken", "beef", "pork", "fish", "seafood", "steak", "burger", "sandwich", "salad", "pasta", "spaghetti",
+      "bread", "cake", "dessert", "snacks", "chips", "cookies", "candy", "chocolate", "yogurt", "milk", "eggs",
+      "vegetables", "veggies", "meat", "tea", "drink", "drinks", "water", "grocery", "supermarket", "dumpling",
+      "dumplings", "hotpot", "hot pot", "korean bbq", "kbbq"]],
     ["commute", "🚕", "Commute", "need", ["grab", "grabbike", "grabcar", "be", "xanh sm", "gojek", "taxi", "xe ôm", "xăng",
       "đổ xăng", "gửi xe", "giữ xe", "parking", "vé xe", "xe buýt", "bus", "mrt", "metro", "tàu", "train", "ez-link",
       "simplygo", "toll", "phí đường", "rửa xe", "sửa xe", "thay nhớt", "uber", "lyft", "comfortdelgro", "cdg"]],
@@ -42,7 +89,7 @@
       "cashback", "lãi", "lãi suất", "interest", "cổ tức", "dividend", "freelance", "bán", "thu nhập", "income"]],
   ];
   // Raise when the keyword lists above grow, so phones that already have the categories get the new words.
-  const KEYWORDS_VERSION = 2;
+  const KEYWORDS_VERSION = 3;
   function keywordUpdates(existing, now) {
     const out = [];
     for (const [id, , , , keywords] of CATEGORIES) {

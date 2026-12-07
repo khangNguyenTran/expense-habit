@@ -121,3 +121,12 @@ test("@wallet token", () => {
   assert.strictEqual(walletFor("CASH", wallets), "cash");
   assert.strictEqual(walletFor("old", wallets), null);
 });
+
+test("fruit and the long food list land in Food, without stealing family/gift/commute notes", () => {
+  for (const n of ["táo", "táo cam", "táo + cam", "chuối xoài", "fruit", "apple banana", "trái bơ", "bánh xèo",
+    "nasi lemak", "chicken rice", "circle k", "milk tea", "bún đậu mắm tôm", "sữa chua"])
+    assert.strictEqual(guessCategory(n, cats), "food", n);
+  for (const [n, id] of [["gửi mẹ", "family"], ["tiền bố", "family"], ["đưa mẹ", "family"], ["quà sinh nhật", "gifts"],
+    ["sửa xe", "commute"], ["thuốc cảm", "health"], ["apple music", "subs"]])
+    assert.strictEqual(guessCategory(n, cats), id, n);
+});

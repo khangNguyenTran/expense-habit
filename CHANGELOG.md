@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2 — 2026-12-07
+- **Much longer Food list** (about 456 words; categories update on the phone by themselves):
+  - fruit in Vietnamese and English (táo, cam, chuối, xoài, sầu riêng, trái bơ, apple, mango...), so "táo" and "táo + cam" are Food;
+  - Vietnamese dishes, ingredients, groceries, drinks, food chains and convenience stores (Circle K, GS25, 7-Eleven);
+  - Singapore food (chicken rice, nasi lemak, laksa, kopi o, Ya Kun...);
+  - English food words.
+- Short words that clash once accents are dropped (me/mẹ, bơ/bố, quả/quà, dừa/đưa, chả/cha) only count with a word in front ("trái bơ"), so "gửi mẹ" stays Family.
+
 ## 0.5.1 — 2026-12-07
 - **Removed the 🎤 voice button** and Settings → Voice: it didn't work on the iPhone. Spoken amounts typed by the keyboard's own dictation ("45 nghìn phở") are still understood.
 
