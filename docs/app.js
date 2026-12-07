@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -112,6 +112,48 @@ function monthLabel(m) {
   const [y, mo] = m.split("-").map(Number);
   return new Date(y, mo - 1, 1).toLocaleString("en-GB", { month: "long", year: "numeric" });
 }
+// "December 2026" in a month bar: tap the month for a month calendar, the year for a year calendar.
+// scope: "money" (the Money tab's month) or the tab of a Month calendar ("habits", "mood", "money").
+function monthTitle(m, scope) {
+  const [mon, yr] = monthLabel(m).split(" ");
+  return `<strong><button class="mt" data-action="pick-month" data-scope="${scope}">${mon}</button> ` +
+    `<button class="mt" data-action="pick-year" data-scope="${scope}">${yr}</button></strong>`;
+}
+const scopeMonth = (scope) => (scope === "money" ? S.month : S.calMonth[scope]);
+function setScopeMonth(scope, m) {
+  if (scope === "money") { S.month = m; S.calMonth.money = m; } else S.calMonth[scope] = m;
+}
+const closeRow = `<div class="sheet-actions"><span class="spacer"></span><button type="button" class="btn plain" data-action="close">Close</button></div>`;
+function openMonthPicker(scope, year) {
+  const sel = scopeMonth(scope), y = year || Number(sel.slice(0, 4)), now = Money.monthOf(today());
+  const c = scope === "money" ? calc() : null;
+  const cells = Array.from({ length: 12 }, (_, i) => {
+    const m = `${y}-${String(i + 1).padStart(2, "0")}`;
+    const spent = c ? c.totals(m).spent : 0;
+    const name = new Date(y, i, 1).toLocaleString("en-GB", { month: "short" });
+    return `<button type="button" class="${m === sel ? "on" : ""}${m === now ? " now" : ""}" data-action="pick-go" data-scope="${scope}" data-m="${m}">
+      <b>${name}</b>${c ? `<span class="small">${spent ? short(spent) : "–"}</span>` : ""}</button>`;
+  }).join("");
+  sheet(`<div class="pickhead"><button type="button" data-action="pick-month" data-scope="${scope}" data-year="${y - 1}" aria-label="Previous year">‹</button>
+    <button type="button" class="link" data-action="pick-year" data-scope="${scope}">${y}</button>
+    <button type="button" data-action="pick-month" data-scope="${scope}" data-year="${y + 1}" aria-label="Next year">›</button></div>
+    <div class="mgrid">${cells}</div>${closeRow}`, () => {});
+}
+function openYearPicker(scope) {
+  const sel = Number(scopeMonth(scope).slice(0, 4)), now = Number(today().slice(0, 4));
+  const dated = [...liveEntries(), ...liveMoods(), ...[...S.habitlogs.values()].filter((l) => !l.deleted)].map((r) => Number(r.date.slice(0, 4)));
+  const from = Math.min(sel, now - 1, ...dated), to = Math.max(sel, now + 1);
+  const c = scope === "money" ? calc() : null;
+  const yearSpent = (y) => Array.from({ length: 12 }, (_, i) => c.totals(`${y}-${String(i + 1).padStart(2, "0")}`).spent).reduce((a, b) => a + b, 0);
+  const cells = [];
+  for (let y = to; y >= from; y--) {
+    const spent = c ? yearSpent(y) : 0;
+    cells.push(`<button type="button" class="${y === sel ? "on" : ""}${y === now ? " now" : ""}" data-action="pick-month" data-scope="${scope}" data-year="${y}">
+      <b>${y}</b>${c ? `<span class="small">${spent ? short(spent) : "–"}</span>` : ""}</button>`);
+  }
+  sheet(`<h3>Pick a year</h3><div class="mgrid">${cells.join("")}</div>${closeRow}`, () => {});
+}
+
 function dayLabel(d, long) {
   if (!long && d === today()) return "Today";
   if (!long && d === Money.addDays(today(), -1)) return "Yesterday";
@@ -373,11 +415,13 @@ function limitWarning(e) {
 // ---------- repeating entries ----------
 async function makeRepeat(e) {
   const day = Number(e.date.slice(8));
-  await save("repeats", [{
-    id: uuid(), note: e.note || cat(e.categoryId).name, amount: e.amount, currency: e.currency,
+  const amount = e.currency === cur() ? e.amount : Number(plainAmount(inMain(e.amount, e.currency), cur()));
+  const [r] = await save("repeats", [{
+    id: uuid(), note: e.note || cat(e.categoryId).name, amount, currency: cur(),
     categoryId: e.categoryId, kind: e.kind, day, active: true,
     startMonth: Money.addMonths(Money.monthOf(e.date), 1),
   }]);
+  await save("entries", [{ ...S.entries.get(e.id), repeatId: r.id }]);
   toast(`Repeats on the ${ordinal(day)} of every month. Change it in Settings → Repeating.`);
   render();
 }
@@ -512,7 +556,7 @@ function renderMoney() {
   const todays = inMonth.filter((e) => e.date === t);
   const earlier = inMonth.filter((e) => e.date !== t);
   return `<div class="monthbar"><button data-action="month" data-d="-1" aria-label="Previous month">‹</button>
-      <strong>${monthLabel(m)}</strong><button data-action="month" data-d="1" aria-label="Next month">›</button></div>
+      ${monthTitle(m, "money")}<button data-action="month" data-d="1" aria-label="Next month">›</button></div>
     ${summaryCard(s)}
     <button class="link small review-link" data-action="view" data-view="review">📅 ${monthLabel(m).split(" ")[0]} in review ›</button>
     ${isNow ? subsCard() : ""}
@@ -685,7 +729,7 @@ function monthCal(tab, cell) {
       `<span>${i}</span>${c.inner || ""}</div>`;
   }
   return `<div class="monthbar"><button data-action="calmonth" data-tab="${tab}" data-d="-1" aria-label="Previous month">‹</button>
-    <strong>${monthLabel(m)}</strong><button data-action="calmonth" data-tab="${tab}" data-d="1" aria-label="Next month">›</button></div>
+    ${monthTitle(m, tab)}<button data-action="calmonth" data-tab="${tab}" data-d="1" aria-label="Next month">›</button></div>
     <div class="mcal">${html}</div>`;
 }
 const calSwitch = (tab) => `<div class="seg" style="margin:0 0 10px">${["grid", "month"].map((v) =>
@@ -1060,9 +1104,9 @@ function renderSettings() {
   const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
   return `<h1>Settings</h1>
     <h2>Currency</h2><section class="card">
-      <div class="seg">${Money.CURRENCIES.map((c) => `<button data-action="set-cur" data-cur="${c}" class="${st.currency === c ? "on" : ""}">${sym(c)} ${c}</button>`).join("")}</div>
-      <p class="small muted">Main currency: totals, budgets, wallets, goals and debts are all in it.
-        Log other currencies with the currency button, or type e.g. <b>45k pho</b> (₫), <b>4.50 sgd</b>, <b>5 usd</b>.</p>
+      <p class="small" style="margin-top:0"><b>Main currency</b><br><span class="muted">Totals, budgets, wallets, goals and debts are all in it.
+        Log other currencies with the currency button, or type e.g. <b>45k pho</b> (₫), <b>4.50 sgd</b>, <b>5 usd</b>.</span></p>
+      <div class="seg" style="margin-bottom:14px">${Money.CURRENCIES.map((c) => `<button data-action="set-cur" data-cur="${c}" class="${st.currency === c ? "on" : ""}">${sym(c)} ${c}</button>`).join("")}</div>
       ${Money.CURRENCIES.filter((c) => c !== st.currency).map((c) => `<label class="field"><span>${pairLabel(c, st.currency)}</span>
         <input data-rate="${c}" inputmode="decimal" value="${rateText(pairValue(fxNow(), c, st.currency), c, st.currency)}" placeholder="type the rate"></label>`).join("")}
       <p class="small muted">New entries use these rates. Each entry keeps the rate of its day; change one in Edit entry.</p></section>
@@ -1125,6 +1169,7 @@ function openEntrySheet(id) {
   const opts = cats((c) => !c.hidden || c.id === e.categoryId)
     .map((c) => `<option value="${c.id}" ${c.id === e.categoryId ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("");
   S.editFx = Money.entryFx(e, fxNow());
+  const rep = e.repeatId ? S.repeats.get(e.repeatId) : null, repOn = !!(rep && !rep.deleted && rep.active);
   sheet(`<h3>Edit entry</h3>
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
       <input name="amount" value="${plainAmount(e.amount, e.currency)}" autocapitalize="off"></label>
@@ -1136,8 +1181,8 @@ function openEntrySheet(id) {
     <label class="field"><span>Note</span><input name="note" value="${esc(e.note)}"></label>
     ${walletSelect("walletId", e.walletId || defaultWallet())}
     <label class="field"><span>Date</span><input type="date" name="date" value="${e.date}"></label>
-    ${e.repeatId ? `<p class="small muted">🔁 Added by a repeating entry. Editing this month doesn't change the repeat.</p>`
-      : `<button type="button" class="link" data-action="repeat-entry" data-id="${esc(e.id)}" style="margin:0 0 8px">🔁 Repeat this every month</button>`}
+    <label class="check"><input type="checkbox" name="repeat" ${repOn ? "checked" : ""}> 🔁 Repeat this every month${repOn ? ` (on the ${ordinal(rep.day)})` : ""}</label>
+    ${e.id.startsWith("rep-") ? `<p class="small muted">Added by a repeating entry. Editing this month doesn't change the repeat.</p>` : ""}
     ${actions(`<button type="button" class="btn danger" data-action="delete-entry" data-id="${esc(e.id)}">Delete</button>`)}`,
   async (fd) => {
     const currency = fd.get("currency");
@@ -1146,9 +1191,22 @@ function openEntrySheet(id) {
     const categoryId = fd.get("categoryId");
     // Only this entry's rate changes; the main currency's value stays put.
     const fx = p.currency === cur() ? S.editFx : withPair(S.editFx, p.currency, cur(), readRate(fd.get("fxrate"), p.currency, cur()));
-    await save("entries", [{ ...e, amount: p.amount, currency: p.currency, fx, categoryId,
+    const [saved] = await save("entries", [{ ...e, amount: p.amount, currency: p.currency, fx, categoryId,
       kind: categoryId === "income" ? "income" : "expense", note: String(fd.get("note")).trim(), date: fd.get("date") || e.date,
       walletId: fd.get("walletId") || e.walletId }]);
+    const want = fd.get("repeat") === "on";
+    if (want && !repOn) {
+      // Switched back on: carry on from this month (months already added are never added twice).
+      if (rep && !rep.deleted) {
+        const m = Money.monthOf(today());
+        await save("repeats", [{ ...rep, active: true, startMonth: rep.startMonth > m ? rep.startMonth : m }]);
+        await applyRepeats();
+        toast(`Repeats again on the ${ordinal(rep.day)} of every month`);
+      } else await makeRepeat(saved);
+    } else if (!want && repOn) {
+      await save("repeats", [{ ...rep, active: false }]);
+      toast("Stopped repeating. Past months stay as they are.");
+    }
   });
 }
 
@@ -2029,7 +2087,7 @@ function renderReview() {
     return a.length ? a.sort((x, y) => y[1] - x[1])[0] : null;
   })();
   return `<div class="topbar">${backButton()}</div><h1>${monthLabel(m)} <span class="muted small">in review</span></h1>
-    <div class="monthbar"><button data-action="month" data-d="-1" aria-label="Previous month">‹</button><strong>${monthLabel(m)}</strong>
+    <div class="monthbar"><button data-action="month" data-d="-1" aria-label="Previous month">‹</button>${monthTitle(m, "money")}
       <button data-action="month" data-d="1" aria-label="Next month">›</button></div>
     <section class="card review"><h2>💰 Money</h2>
       <div class="big amt">${fmt(tt.spent)}</div>
@@ -2112,7 +2170,6 @@ async function onAction(el) {
     case "edit-entry": openEntrySheet(id); break;
     case "delete-entry": $("#sheet").close(); await removeRecord("entries", id); break;
     case "swipe-delete": await removeRecord(el.dataset.kind, id); break;
-    case "repeat-entry": $("#sheet").close(); await makeRepeat(S.entries.get(id)); break;
     case "edit-budget": openBudgetSheet(id); break;
     case "clear-budget":
       await save("budgets", [{ id: id + "@" + S.month, categoryId: id, from: S.month, amount: 0, currency: cur() }]);
@@ -2210,6 +2267,9 @@ async function onAction(el) {
     }
     case "edit-tags": openTagsSheet(); break;
     case "undo": await undo(id); break;
+    case "pick-month": openMonthPicker(el.dataset.scope, Number(el.dataset.year) || null); break;
+    case "pick-year": openYearPicker(el.dataset.scope); break;
+    case "pick-go": setScopeMonth(el.dataset.scope, el.dataset.m); $("#sheet").close(); render(); break;
     case "welcome":
       await saveSettings({ currency: el.dataset.cur });
       await ensureWallets();

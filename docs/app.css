@@ -58,6 +58,18 @@ label.check input { width: 22px; min-height: 22px; }
 .monthbar { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
 .monthbar button { background: none; border: 0; font-size: 26px; color: var(--accent); width: 44px; height: 44px; }
 .monthbar strong { font-size: 20px; }
+.monthbar strong .mt { width: auto; height: auto; font: inherit; color: inherit; padding: 2px 3px;
+  text-decoration: underline dotted var(--muted); text-underline-offset: 5px; }
+.pickhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.pickhead button { background: none; border: 0; font-size: 26px; color: var(--accent); min-width: 44px; min-height: 44px; }
+.pickhead .link { font-size: 20px; font-weight: 700; color: var(--fg); }
+.mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mgrid button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 60px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+.mgrid button .small { color: var(--muted); }
+.mgrid button.now { border-color: var(--accent); }
+.mgrid button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mgrid button.on .small { color: #fff; }
 .curchip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 10px; font-weight: 600; min-width: 48px; min-height: 32px; }
 .curchip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .qe-preview .bad { color: var(--bad); }

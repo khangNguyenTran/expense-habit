@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 — 2026-12-07
+- Settings → Currency: the **Main currency** heading and its explanation now sit above the ₫ / S$ / US$ buttons.
+- **Edit entry: a "🔁 Repeat this every month" tick box.** It's ticked while the entry repeats (with the day, e.g. "on the 7th"). Untick and Save to stop repeating (past months stay); tick again to carry on from this month, without adding anything twice. New repeats are made in the main currency.
+- **Tap the month or the year in a month header** ("December 2026"):
+  - the month opens a calendar of that year's 12 months with what you spent in each, with ‹ › to change year;
+  - the year opens a list of years with what you spent in each; pick one, then a month.
+  - Works on Money, Month in review, and the Month calendars of Habits and Mood (each keeps its own month).
+
 ## 0.6.0 — 2026-12-07
 - **Three currencies, one main.** Log in VND, SGD or USD. Everything adds up in the main currency, which you pick in Settings → Currency (VND, SGD or USD).
   - **Rates you type in**, one per other currency, always read as "1 stronger = … weaker": `1 S$ = … ₫`, `1 US$ = … S$`. Decimals work (1.35 or 1,35).
