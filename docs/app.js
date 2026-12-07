@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -413,6 +413,8 @@ function limitWarning(e) {
 }
 
 // ---------- repeating entries ----------
+// 🔁 only while the entry's repeat is on.
+const repeating = (e) => { const r = e.repeatId && S.repeats.get(e.repeatId); return !!(r && !r.deleted && r.active); };
 async function makeRepeat(e) {
   const day = Number(e.date.slice(8));
   const amount = e.currency === cur() ? e.amount : Number(plainAmount(inMain(e.amount, e.currency), cur()));
@@ -484,7 +486,7 @@ function entryRow(e) {
   const w = liveWallets().length > 1 ? " · " + wallet(e.walletId || defaultWallet()).emoji : "";
   return swipeRow("entries", e.id, "edit-entry", `<span class="em">${esc(c.emoji)}</span>
     <div class="mid"><div>${esc(e.note || c.name)}</div>
-    <div class="small muted">${esc(c.name)}${e.repeatId ? " · 🔁" : ""}${w}${conv}</div></div>
+    <div class="small muted">${esc(c.name)}${repeating(e) ? " · 🔁" : ""}${w}${conv}</div></div>
     <span class="amt ${inc ? "in" : ""}">${inc ? "+" : ""}${fmt(e.amount, e.currency)}</span>`);
 }
 
@@ -1169,7 +1171,7 @@ function openEntrySheet(id) {
   const opts = cats((c) => !c.hidden || c.id === e.categoryId)
     .map((c) => `<option value="${c.id}" ${c.id === e.categoryId ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("");
   S.editFx = Money.entryFx(e, fxNow());
-  const rep = e.repeatId ? S.repeats.get(e.repeatId) : null, repOn = !!(rep && !rep.deleted && rep.active);
+  const rep = e.repeatId ? S.repeats.get(e.repeatId) : null, repOn = repeating(e);
   sheet(`<h3>Edit entry</h3>
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
       <input name="amount" value="${plainAmount(e.amount, e.currency)}" autocapitalize="off"></label>

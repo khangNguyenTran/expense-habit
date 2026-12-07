@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2 — 2026-12-07
+- The 🔁 next to an entry only shows while its repeat is on; untick the repeat and it goes away.
+
 ## 0.6.1 — 2026-12-07
 - Settings → Currency: the **Main currency** heading and its explanation now sit above the ₫ / S$ / US$ buttons.
 - **Edit entry: a "🔁 Repeat this every month" tick box.** It's ticked while the entry repeats (with the day, e.g. "on the 7th"). Untick and Save to stop repeating (past months stay); tick again to carry on from this month, without adding anything twice. New repeats are made in the main currency.
