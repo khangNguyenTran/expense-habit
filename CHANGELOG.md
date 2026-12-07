@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4 — 2026-12-07
+- **A new day starts clean even if the app stays open past midnight.** Habit ticks and mood faces clear within a minute (before, it only refreshed when you came back to the app).
+- Fixed: coming back to the app always jumped Money back to this month, because the app didn't remember which day it started on.
+- **Capital first letter** in every text box (notes, names, people, tags). In quick entry the note gets it: "45k pho" saves as "Pho". Amount, unit, number and password boxes are left alone.
+- **Exchange rate** in Settings only shows once something is in the other currency (an S$ entry, wallet, goal or debt). With one currency it isn't needed.
+
 ## 0.5.3 — 2026-12-07
 - **Auto-detect is now English.** Every category's word list was rewritten in English, plus brands and dish names you'd write in English (Grab, Shopee, Highlands, pho, banh mi). Food has about 356 words, including fruit ("apple + orange" → Food).
 - The phone removes the old Vietnamese starter words by itself, and keeps any words you added. This fixes English words being caught by Vietnamese ones (e.g. "be" went to Commute, "con" to Family).

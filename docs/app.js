@@ -1,11 +1,12 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.5.3";
+const VERSION = "0.5.4";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const nowIso = () => new Date().toISOString();
 const today = () => Money.localDate();
+const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const uuid = () => crypto.randomUUID();
 
 const S = {
@@ -13,7 +14,7 @@ const S = {
   habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(), goals: new Map(), debts: new Map(),
   backupPw: null, reviewSeen: null, showPaid: false,
   hist: null, lock: null, lockedAt: null, hiddenAt: null,
-  tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
+  tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()), day: Money.localDate(),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid", money: "grid" },
   calMonth: { habits: Money.monthOf(Money.localDate()), mood: Money.monthOf(Money.localDate()), money: Money.monthOf(Money.localDate()) },
   lastMood: null, daySheet: null, fold: {}, back: [], budgetPeriod: "month",
@@ -187,6 +188,7 @@ function draftParse() {
   if (!input) return null;
   const p = Parse.parseEntry(input.value, cur());
   if (!p) return null;
+  p.note = capFirst(p.note);
   const guess = p.income ? "income" : Parse.guessCategory(p.note, cats(), S.hist);
   const walletId = S.draft.walletId || (p.wallet && Parse.walletFor(p.wallet, liveWallets())) || defaultWallet();
   return { ...p, guess, walletId, unsure: !S.draft.catId && !guess, catId: S.draft.catId || guess || "other" };
@@ -769,7 +771,7 @@ function openHabitSheet(id) {
       ${opt("money", "Spending limit (ticks itself from Money)", h.type)}
       ${opt("number", "A number to log (sleep hours, weight…)", h.type)}</select></label>
     <div data-show="number"><div style="display:flex;gap:8px">
-      <label class="field" style="width:90px"><span>Unit</span><input name="unit" value="${esc(h.unit || "")}" placeholder="h, kg"></label>
+      <label class="field" style="width:90px"><span>Unit</span><input name="unit" value="${esc(h.unit || "")}" placeholder="h, kg" autocapitalize="off"></label>
       <label class="field" style="flex:1"><span>Goal (optional)</span><input name="goal" inputmode="decimal" value="${h.goal ?? ""}" placeholder="e.g. 7"></label></div>
       <label class="field"><span>Goal means</span><select name="dir"><option value="min" ${h.dir !== "max" ? "selected" : ""}>At least (sleep, steps)</option>
         <option value="max" ${h.dir === "max" ? "selected" : ""}>At most (weight, screen time)</option></select></label></div>
@@ -957,6 +959,10 @@ function spendingGrid() {
 }
 
 // ---------- Settings ----------
+// The exchange rate only matters once something is in the other currency.
+const mixedCurrency = () => [S.entries, S.wallets, S.repeats, S.goals, S.debts]
+  .some((m) => [...(m?.values() || [])].some((x) => !x.deleted && x.currency && x.currency !== S.settings.currency));
+
 function renderSettings() {
   const st = S.settings, tg = targets();
   const repeats = [...S.repeats.values()].filter((r) => !r.deleted);
@@ -965,8 +971,8 @@ function renderSettings() {
     <h2>Currency</h2><section class="card">
       <div class="seg">${["VND", "SGD"].map((c) => `<button data-action="set-cur" data-cur="${c}" class="${st.currency === c ? "on" : ""}">${c === "VND" ? "₫ VND" : "S$ SGD"}</button>`).join("")}</div>
       <p class="small muted">Used for amounts typed without a currency, and for totals and budgets.</p>
-      <label class="field"><span>Exchange rate: 1 S$ = … ₫</span><input id="rate" inputmode="numeric" value="${st.rate}"></label>
-      <p class="small muted">Each entry keeps the rate from the day it was saved.</p></section>
+      ${mixedCurrency() ? `<label class="field"><span>Exchange rate: 1 S$ = … ₫</span><input id="rate" inputmode="numeric" value="${st.rate}"></label>
+      <p class="small muted">Turns ${st.currency === "VND" ? "S$" : "₫"} amounts into ${sym()} for totals. Each entry keeps the rate from the day it was saved.</p>` : ""}</section>
     <h2>Money</h2><ul class="list">
       <li class="tap" data-action="goto-budgets"><span class="em">🎯</span><div class="mid">Budgets</div><span class="chev">›</span></li>
       <li class="tap" data-action="edit-limits"><span class="em">⏱️</span><div class="mid"><div>Daily &amp; weekly limits</div>
@@ -2234,16 +2240,36 @@ $("#restore-file").onchange = async (ev) => {
   if (f) restore(f).catch((err) => toast("Restore failed: " + err.message));
 };
 // Back on screen: add repeats that came due, and refresh if the day changed.
-document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "hidden") { S.hiddenAt = Date.now(); return; }
-  if (S.lock && S.hiddenAt && Date.now() - S.hiddenAt > 60000) showLock();
+async function newDayCheck(force) {
   if (document.visibilityState !== "visible" || !S.settings?.updated_at) return;
+  const newDay = S.day !== today();
+  if (!newDay && !force) return;
   await applyRepeats();
-  if (S.day !== today()) {
+  if (newDay) {
     S.day = today(); S.month = Money.monthOf(S.day);
     S.calMonth = { habits: S.month, mood: S.month, money: S.month }; S.lastMood = null;
   }
   if (!$("#sheet").open && document.activeElement?.id !== "qe-text") render();
+}
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "hidden") { S.hiddenAt = Date.now(); return; }
+  if (S.lock && S.hiddenAt && Date.now() - S.hiddenAt > 60000) showLock();
+  await newDayCheck(true);
+});
+// Left open past midnight: the new day starts with empty habit ticks and mood faces.
+setInterval(() => newDayCheck(false), 60000);
+
+// Text boxes start with a capital letter. Amounts, units and codes opt out with autocapitalize="off";
+// quick entry capitalizes the note after the amount instead (draftParse).
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (!el.matches?.("input:not([type]), input[type=text], textarea") || el.id === "qe-text") return;
+  if (el.getAttribute("autocapitalize") === "off" || el.inputMode) return;
+  const v = el.value, up = capFirst(v);
+  if (up === v) return;
+  const p = el.selectionStart;
+  el.value = up;
+  el.setSelectionRange(p, p);
 });
 
 // ---------- start ----------
