@@ -21,7 +21,7 @@ BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal" / "Data"
 # Columns kept per store; every record also goes into `data` as JSON, so nothing is lost.
 TABLES = {
     "entries": ("created_at", "date", "amount", "currency", "rate", "note", "category_id", "kind", "repeat_id",
-                "wallet_id", "to_wallet_id", "to_amount", "to_currency", "goal_id"),
+                "wallet_id", "to_wallet_id", "to_amount", "to_currency", "goal_id", "fx"),
     "categories": ("name", "emoji", "grp", "hidden"),
     "budgets": ("category_id", "month_from", "amount", "currency"),
     "repeats": ("note", "amount", "currency", "category_id", "kind", "day", "active"),
@@ -103,7 +103,9 @@ def merge(con, records, table="entries"):
                 if flat["kind"] != "transfer":
                     flat.setdefault("category_id", "other")
             values = [r["id"], r.get("updated_at"), 1 if r.get("deleted") else 0, json.dumps(r, ensure_ascii=False)]
-            values += [int(v) if isinstance(v, bool) else v for v in (flat.get(c) for c in cols)]
+            # bools as 0/1; the rate table an entry keeps (fx) as JSON text
+            values += [int(v) if isinstance(v, bool) else json.dumps(v) if isinstance(v, (dict, list)) else v
+                       for v in (flat.get(c) for c in cols)]
             names = ("id", "updated_at", "deleted", "data") + cols
             con.execute(f"INSERT OR REPLACE INTO {table} ({','.join(names)}) VALUES ({','.join('?' * len(names))})", values)
             if row:

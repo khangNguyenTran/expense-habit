@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.5.4";
+const VERSION = "0.6.0";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -12,7 +12,7 @@ const uuid = () => crypto.randomUUID();
 const S = {
   entries: new Map(), categories: new Map(), budgets: new Map(), repeats: new Map(), settings: null,
   habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(), goals: new Map(), debts: new Map(),
-  backupPw: null, reviewSeen: null, showPaid: false,
+  backupPw: null, reviewSeen: null, showPaid: false, inCur: null, undos: [], editFx: null,
   hist: null, lock: null, lockedAt: null, hiddenAt: null,
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()), day: Money.localDate(),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid", money: "grid" },
@@ -59,15 +59,21 @@ const targets = () => S.settings.targets || { need: 50, want: 30, save: 20 };
 
 // ---------- formatting ----------
 const cur = () => S.settings.currency;
-const sym = (c = cur()) => (c === "SGD" ? "S$" : "₫");
+const SYM = { VND: "₫", SGD: "S$", USD: "US$" };
+const sym = (c = cur()) => SYM[c] || c;
+// Rates typed in Settings, as a table (see money.js); old data only had VND per SGD.
+const fxNow = () => S.settings.fx || Money.table(S.settings.rate);
+const inMain = (amount, c) => Money.convert(amount, c, cur(), fxNow());
+// Quick entry's currency: the main one unless the currency button was tapped.
+const inCur = () => S.inCur || cur();
 function fmt(v, c = cur()) {
   const sign = v < 0 ? "−" : "";
-  if (c === "SGD") return sign + "S$" + Math.abs(v).toLocaleString("en-SG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (c !== "VND") return sign + sym(c) + Math.abs(v).toLocaleString("en-SG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return sign + Math.round(Math.abs(v)).toLocaleString("vi-VN") + " ₫";
 }
 // Compact amounts for tight spots: 7.8tr, 140k, S$12.5
 function short(v, c = cur()) {
-  if (c === "SGD") return fmt(v, c).replace(/\.00$/, "");
+  if (c !== "VND") return fmt(v, c).replace(/\.00$/, "");
   const a = Math.abs(v), sign = v < 0 ? "−" : "";
   const trim = (s) => s.replace(/\.0+$|(\.\d*?)0+$/, "$1");
   if (a >= 1e6) return sign + trim((a / 1e6).toFixed(a >= 1e7 ? 1 : 2)) + "tr";
@@ -75,6 +81,33 @@ function short(v, c = cur()) {
   return sign + Math.round(a);
 }
 const plainAmount = (v, c) => (c === "VND" ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
+// A rate reads "1 stronger = … weaker": 1 US$ = S$ 1.35, 1 S$ = ₫ 19,500.
+const STRONG = ["USD", "SGD", "VND"];
+const pairOf = (c, main) => (STRONG.indexOf(c) < STRONG.indexOf(main) ? [c, main] : [main, c]);
+const pairLabel = (c, main) => { const [a, b] = pairOf(c, main); return `1 ${sym(a)} = … ${sym(b)}`; };
+function pairValue(t, c, main) {
+  const [a, b] = pairOf(c, main);
+  return t[a] > 0 && t[b] > 0 ? t[b] / t[a] : null;
+}
+function rateText(v, c, main) {
+  if (v == null) return "";
+  return pairOf(c, main)[1] === "VND" ? String(Math.round(v)) : String(Math.round(v * 10000) / 10000);
+}
+function readRate(raw, c, main) {
+  const s = String(raw || "").trim();
+  // ₫ rates are big whole numbers (19.500 or 19,500); others have a decimal point (1.35 or 1,35)
+  const v = pairOf(c, main)[1] === "VND" ? Number(s.replace(/[.,\s]/g, "")) : Number(s.replace(",", "."));
+  if (!(v > 0)) throw new Error(`Type the rate: ${pairLabel(c, main)}`);
+  return v;
+}
+// Set one pair in a table, keeping the main currency where it is.
+function withPair(t, c, main, v) {
+  const [a, b] = pairOf(c, main);      // t[b] = v * t[a]
+  if (t[main] > 0) return { ...t, [c]: c === b ? v * t[main] : t[main] / v };
+  if (t[c] > 0) return { ...t, [main]: main === b ? v * t[c] : t[c] / v };
+  return { ...t, [main]: 1, [c]: c === b ? v : 1 / v };
+}
+
 function monthLabel(m) {
   const [y, mo] = m.split("-").map(Number);
   return new Date(y, mo - 1, 1).toLocaleString("en-GB", { month: "long", year: "numeric" });
@@ -107,9 +140,64 @@ function toast(msg, actions = []) {
     b.onclick = () => { t.classList.remove("show"); a.fn(); };
     t.append(b);
   }
+  toast.undo = actions.find((a) => a.label === "Undo")?.fn || null;
   t.classList.add("show");
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), actions.length ? 6000 : 2500);
+}
+// Swipe the toast: left closes it, right runs its Undo (one without Undo closes either way).
+(function () {
+  const t = $("#toast");
+  let x0 = null, dx = 0;
+  t.addEventListener("touchstart", (ev) => {
+    x0 = ev.touches[0].clientX; dx = 0;
+    clearTimeout(toast.timer);
+    t.style.transition = "none";
+  }, { passive: true });
+  t.addEventListener("touchmove", (ev) => {
+    if (x0 === null) return;
+    dx = ev.touches[0].clientX - x0;
+    t.style.transform = `translateX(${dx}px)`;
+    t.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 300));
+  }, { passive: true });
+  t.addEventListener("touchend", () => {
+    if (x0 === null) return;
+    x0 = null;
+    t.style.transition = ""; t.style.transform = ""; t.style.opacity = "";
+    if (Math.abs(dx) < 60) { toast.timer = setTimeout(() => t.classList.remove("show"), 4000); return; }
+    t.classList.remove("show");
+    if (dx > 0 && toast.undo) toast.undo();
+  });
+})();
+
+// ---------- undo ----------
+// Each change that offers Undo is kept as data: the record as it was, and the stamp the change wrote.
+// So the list at the end of Money survives a restart, and a record changed since is left alone.
+function undoable(msg, store, before, after, extra = [], label = msg) {
+  const u = { id: uuid(), msg: label, at: nowIso(), store, before, stamp: after.updated_at, done: false };
+  S.undos = [u, ...S.undos].slice(0, 30);
+  DB.setMeta("undo_log", S.undos);
+  toast(msg, [{ label: "Undo", fn: () => undo(u.id) }, ...extra]);
+}
+const undoStale = (u) => S[u.store]?.get(u.before.id)?.updated_at !== u.stamp;
+async function undo(id) {
+  const u = S.undos.find((x) => x.id === id);
+  if (!u || u.done) return;
+  if (undoStale(u)) { toast("It was changed since, so it can't be undone"); render(); return; }
+  await save(u.store, [u.before]);
+  if (u.store === "moods") S.lastMood = null;
+  u.done = true;
+  await DB.setMeta("undo_log", S.undos);
+  render(); refreshDay();
+  toast("Undone");
+}
+function undoCard() {
+  if (!S.undos.length) return "";
+  const when = (iso) => { const d = new Date(iso); return dayLabel(Money.localDate(d)) + " " + d.toTimeString().slice(0, 5); };
+  return `<h2>↩️ Recent changes</h2><ul class="list">${S.undos.slice(0, 15).map((u) => `<li><div class="mid">
+    <div class="${u.done ? "muted" : ""}">${esc(u.msg)}</div><div class="small muted">${when(u.at)}</div></div>
+    ${u.done ? `<span class="small muted">Undone</span>` : undoStale(u) ? `<span class="small muted">Changed since</span>`
+      : `<button class="btn plain" data-action="undo" data-id="${u.id}">Undo</button>`}</li>`).join("")}</ul>`;
 }
 
 // ---------- sheet (bottom dialog) ----------
@@ -145,7 +233,7 @@ const actions = (left = "") =>
 function readAmount(raw, currency) {
   const p = Parse.parseAmount(String(raw || "").trim(), currency);
   if (!p || p.amount < 0) throw new Error("Enter an amount, e.g. 45k, 3tr or 4.50");
-  return p.currency === currency ? p.amount : Money.convert(p.amount, p.currency, currency, S.settings.rate);
+  return p.currency === currency ? p.amount : Money.convert(p.amount, p.currency, currency, fxNow());
 }
 // Like readAmount, but a leading minus is allowed (a wallet can be overdrawn).
 function readSigned(raw, currency) {
@@ -160,7 +248,7 @@ function render() {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
   const all = [...S.entries.values()];
   S.hist = Parse.buildHistory(all);
-  const daily = Money.dailyByCategory(all, cur(), S.settings.rate);
+  const daily = Money.dailyByCategory(all, cur(), fxNow());
   Habits.useSpending((catId, d) => daily.get(catId + "@" + d) || 0);
   const screens = { today: renderToday, money: renderMoney, habits: renderHabits, mood: renderMood, settings: renderSettings };
   $("#view").innerHTML = screens[S.tab]();
@@ -177,7 +265,7 @@ function quickEntry() {
     <div class="qe-row">
       <input id="qe-text" name="text" placeholder="45k pho · +25tr salary" autocomplete="off"
         autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-      <button type="button" class="curchip" data-action="toggle-cur">${sym()}</button>
+      <button type="button" class="curchip ${S.inCur ? "on" : ""}" data-action="toggle-cur">${sym(inCur())}</button>
       <button class="btn" type="submit">Add</button>
     </div>
     <div class="qe-preview" id="qe-preview"></div>
@@ -186,7 +274,7 @@ function quickEntry() {
 function draftParse() {
   const input = $("#qe-text");
   if (!input) return null;
-  const p = Parse.parseEntry(input.value, cur());
+  const p = Parse.parseEntry(input.value, inCur());
   if (!p) return null;
   p.note = capFirst(p.note);
   const guess = p.income ? "income" : Parse.guessCategory(p.note, cats(), S.hist);
@@ -204,7 +292,9 @@ function updatePreview() {
   if (!d) { box.innerHTML = `<span class="muted">Add an amount, e.g. 45k, 1tr2 or 4.50</span>`; return; }
   const c = d.catId ? cat(d.catId) : null;
   const inc = d.catId === "income";
-  box.innerHTML = `<div><b class="amt">${inc ? "+" : ""}${fmt(d.amount, d.currency)}</b> · ` +
+  const conv = d.currency === cur() ? "" : fxNow()[d.currency] > 0 && fxNow()[cur()] > 0
+    ? ` <span class="muted">≈ ${fmt(inMain(d.amount, d.currency))}</span>` : ` <span class="bad">· type the ${sym(d.currency)} rate in Settings</span>`;
+  box.innerHTML = `<div><b class="amt">${inc ? "+" : ""}${fmt(d.amount, d.currency)}</b>${conv} · ` +
     `${esc(c.emoji + " " + c.name)}${d.unsure ? ' <span class="muted">(not sure)</span>' : ""} · ` +
     `${d.dayOffset ? "yesterday" : "today"}${d.note ? " · " + esc(d.note) : ""}` +
     `${liveWallets().length > 1 ? " · " + esc(wallet(d.walletId).emoji + " " + wallet(d.walletId).name) : ""}</div>` +
@@ -221,10 +311,13 @@ function updatePreview() {
 async function submitQuick() {
   const d = draftParse();
   if (!d) { toast("Type an amount first, e.g. 45k pho"); return; }
+  if (d.currency !== cur() && !(fxNow()[d.currency] > 0 && fxNow()[cur()] > 0)) {
+    toast(`Type the rate first: Settings → Currency → ${pairLabel(d.currency, cur())}`); return;
+  }
   if (S.draft.catId && d.note && S.draft.catId !== d.guess) await learn(d.note, S.draft.catId);
   const [e] = await save("entries", [{
     id: uuid(), created_at: nowIso(), date: Money.addDays(today(), d.dayOffset),
-    amount: d.amount, currency: d.currency, rate: S.settings.rate, note: d.note,
+    amount: d.amount, currency: d.currency, fx: fxNow(), note: d.note,
     categoryId: d.catId, kind: d.catId === "income" ? "income" : "expense", walletId: d.walletId,
   }]);
   S.draft = { catId: null };
@@ -248,7 +341,7 @@ async function learn(note, catId) {
 function afterSave(e) {
   const c = cat(e.categoryId);
   let msg = `Saved ${e.kind === "income" ? "+" : ""}${fmt(e.amount, e.currency)} · ${c.name}`;
-  const acts = [{ label: "Undo", fn: async () => { await save("entries", [{ ...e, deleted: true }]); render(); } }];
+  const acts = [];
   if (e.kind === "income") {
     msg += ` · repeat every month on the ${ordinal(Number(e.date.slice(8)))}?`;
     acts.push({ label: "Repeat", fn: () => makeRepeat(e) });
@@ -256,7 +349,7 @@ function afterSave(e) {
     const w = [budgetWarning(e), limitWarning(e)].filter(Boolean).join(" · ");
     if (w) msg += " · " + w;
   }
-  toast(msg, acts);
+  undoable(msg, "entries", { ...e, deleted: true }, e, acts, `Added ${e.note || c.name} ${fmt(e.amount, e.currency)}`);
 }
 const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
 
@@ -289,7 +382,7 @@ async function makeRepeat(e) {
   render();
 }
 async function applyRepeats() {
-  const due = Money.dueRepeats([...S.repeats.values()], new Set(S.entries.keys()), today(), S.settings.rate);
+  const due = Money.dueRepeats([...S.repeats.values()], new Set(S.entries.keys()), today(), fxNow());
   if (!due.length) return;
   await save("entries", due.map((e) => ({ ...e, created_at: nowIso() })));
   toast("Added: " + due.map((e) => `${e.note || cat(e.categoryId).name} ${e.kind === "income" ? "+" : ""}${short(e.amount, e.currency)}`).join(", "));
@@ -343,7 +436,7 @@ function entryRow(e) {
       <span class="amt">${fmt(e.amount, e.currency)}${e.toCurrency && e.toCurrency !== e.currency ? `<div class="small muted">→ ${fmt(e.toAmount, e.toCurrency)}</div>` : ""}</span>`);
   }
   const c = cat(e.categoryId), inc = e.kind === "income";
-  const conv = e.currency !== cur() ? " · " + fmt(Money.entryValue(e, cur(), S.settings.rate)) : "";
+  const conv = e.currency !== cur() ? " · " + fmt(Money.entryValue(e, cur(), fxNow())) : "";
   const w = liveWallets().length > 1 ? " · " + wallet(e.walletId || defaultWallet()).emoji : "";
   return swipeRow("entries", e.id, "edit-entry", `<span class="em">${esc(c.emoji)}</span>
     <div class="mid"><div>${esc(e.note || c.name)}</div>
@@ -355,12 +448,11 @@ function entryRow(e) {
 async function removeRecord(store, id) {
   const r = S[store].get(id);
   if (!r) return;
-  await save(store, [{ ...r, deleted: true }]);
+  const [after] = await save(store, [{ ...r, deleted: true }]);
   if ($("#sheet").open && !S.daySheet) $("#sheet").close();
   render(); refreshDay();
-  toast(store === "moods" ? "Check-in deleted" : "Deleted", [{ label: "Undo", fn: async () => {
-    await save(store, [{ ...r, deleted: false }]); render(); refreshDay();
-  } }]);
+  const what = store === "entries" && r.amount != null ? ` ${r.note || cat(r.categoryId).name} ${fmt(r.amount, r.currency)}` : "";
+  undoable(store === "moods" ? "Check-in deleted" : "Deleted" + what, store, { ...r, deleted: false }, after);
 }
 function entryDays(list, empty) {
   if (!list.length) return empty ? `<ul class="list"><li class="empty">${empty}</li></ul>` : "";
@@ -371,7 +463,7 @@ function entryDays(list, empty) {
     by.get(e.date).push(e);
   }
   return [...by].map(([d, es]) => {
-    const spent = es.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
+    const spent = es.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), fxNow()), 0);
     return `<h2 class="row"><span>${dayLabel(d)}</span><span class="amt">${spent ? fmt(spent) : ""}</span></h2>
       <ul class="list">${es.map(entryRow).join("")}</ul>`;
   }).join("");
@@ -430,7 +522,8 @@ function renderMoney() {
     ${goalsCard()}
     ${debtsCard()}
     ${entryDays(isNow ? earlier : inMonth, inMonth.length ? "" : isNow ? "No entries yet this month. Try typing <b>45k pho</b> above." : "No entries this month.")}
-    ${spendingGrid()}`;
+    ${spendingGrid()}
+    ${undoCard()}`;
 }
 
 function summaryCard(s) {
@@ -488,7 +581,7 @@ function byCategory(from, to) {
   const sums = new Map();
   for (const e of liveEntries()) {
     if (e.kind !== "expense" || e.date < from || e.date > to) continue;
-    sums.set(e.categoryId, (sums.get(e.categoryId) || 0) + Money.entryValue(e, cur(), S.settings.rate));
+    sums.set(e.categoryId, (sums.get(e.categoryId) || 0) + Money.entryValue(e, cur(), fxNow()));
   }
   return [...sums].sort((a, b) => b[1] - a[1]);
 }
@@ -538,7 +631,7 @@ function renderBudgets() {
 }
 
 function renderCategory(id) {
-  const m = S.month, c = cat(id), rate = S.settings.rate;
+  const m = S.month, c = cat(id), rate = fxNow();
   const sum = (mm) => liveEntries().filter((e) => e.categoryId === id && Money.monthOf(e.date) === mm)
     .reduce((s, e) => s + Money.entryValue(e, cur(), rate), 0);
   const now = sum(m), prev = sum(Money.addMonths(m, -1));
@@ -631,7 +724,7 @@ function habitRow(h, d = today()) {
   if (h.type === "quit") info = st.s === "slip" ? "Slipped today · tap ❌ to undo" : "Clean today · tap if you slipped";
   if (h.type === "money") {
     const spentToday = liveEntries().filter((e) => e.kind === "expense" && e.categoryId === h.categoryId && e.date === d)
-      .reduce((a, e) => a + Money.entryValue(e, cur(), S.settings.rate), 0);
+      .reduce((a, e) => a + Money.entryValue(e, cur(), fxNow()), 0);
     info = `${cat(h.categoryId).name} ${d === t ? "today" : ""}: ${short(spentToday)}${h.max ? " of " + short(h.max) : ""} · ticks itself`;
   }
   if (h.type === "number") info = l?.value != null ? `${l.value}${h.unit ? " " + esc(h.unit) : ""}${h.goal ? ` · goal ${numberSchedule(h)}` : ""}` : `Tap to log · ${numberSchedule(h)}`;
@@ -646,7 +739,7 @@ function habitRow(h, d = today()) {
 
 async function setLog(h, date, status, count = 0) {
   const clear = !status && !count;
-  await save("habitlogs", [{ id: Habits.logKey(h.id, date), habitId: h.id, date, status: status || null, count, deleted: clear }]);
+  return (await save("habitlogs", [{ id: Habits.logKey(h.id, date), habitId: h.id, date, status: status || null, count, deleted: clear }]))[0];
 }
 async function habitTap(h, date) {
   if (h.type === "money") { toast(`${h.name} ticks itself from your ${cat(h.categoryId).name} spending`); return; }
@@ -672,12 +765,16 @@ async function habitDone(h, date) {
   if (h.type === "number") { openValueSheet(h, date); return; }
   const st = Habits.dayState(h, S.habitlogs, date, today()).s;
   if (st === "done") { toast(`${h.name} is already done`); return; }
-  if (h.type === "count") await setLog(h, date, "done", h.target);
-  else if (h.type === "quit") await setLog(h, date, null);
-  else await setLog(h, date, "done");
+  // Undo puts back what the day had before (a skip stays a skip), or nothing.
+  const prev = Habits.logOf(S.habitlogs, h, date);
+  const before = prev ? { ...prev } : { id: Habits.logKey(h.id, date), habitId: h.id, date, status: null, count: 0, deleted: true };
+  let after;
+  if (h.type === "count") after = await setLog(h, date, "done", h.target);
+  else if (h.type === "quit") after = await setLog(h, date, null);
+  else after = await setLog(h, date, "done");
   render(); refreshDay();
   const sk = Habits.streak(h, S.habitlogs, today()).n;
-  toast(`✅ ${h.name}${sk > 1 ? ` · 🔥 ${sk} in a row` : ""}`, [{ label: "Undo", fn: async () => { await setLog(h, date, null); render(); } }]);
+  undoable(`✅ ${h.name}${sk > 1 ? ` · 🔥 ${sk} in a row` : ""}`, "habitlogs", before, after);
 }
 // Swipe right: skip (again to un-skip). A skip keeps the streak.
 async function habitSkip(h, date) {
@@ -831,7 +928,7 @@ function openDaySheet(date, scope = "all") {
   }).join("");
   const moods = liveMoods().filter((m) => m.date === date).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const entries = liveEntries().filter((e) => e.date === date);
-  const spent = entries.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), S.settings.rate), 0);
+  const spent = entries.filter((e) => e.kind === "expense").reduce((s, e) => s + Money.entryValue(e, cur(), fxNow()), 0);
   const title = { habits: "Habits", mood: "Mood", money: "Money" }[scope];
   sheet(`<h3>${dayLabel(date, true)}${date === t ? " · today" : ""}${title ? ` <span class="muted">· ${title}</span>` : ""}</h3>
     ${show("habits") ? `${scope === "all" ? "<h2>✅ Habits</h2>" : ""}${hs.length ? `<ul class="list">${habitsHtml}</ul>` : `<p class="small muted">No habits due.</p>`}` : ""}
@@ -856,9 +953,7 @@ const tagLabels = (ids) => (ids || []).map((id) => moodTags().find((t) => t.id =
 async function addMood(level, date) {
   const [m] = await save("moods", [{ id: uuid(), date, time: date === today() ? new Date().toTimeString().slice(0, 5) : "", level, tags: [] }]);
   if (date === today()) S.lastMood = m.id;
-  toast(`${Mood.FACES[level - 1]} ${Mood.NAMES[level - 1]} saved`, [{ label: "Undo", fn: async () => {
-    await save("moods", [{ ...m, deleted: true }]); S.lastMood = null; render(); refreshDay();
-  } }]);
+  undoable(`${Mood.FACES[level - 1]} ${Mood.NAMES[level - 1]} saved`, "moods", { ...m, deleted: true }, m);
 }
 
 function moodCard() {
@@ -959,20 +1054,18 @@ function spendingGrid() {
 }
 
 // ---------- Settings ----------
-// The exchange rate only matters once something is in the other currency.
-const mixedCurrency = () => [S.entries, S.wallets, S.repeats, S.goals, S.debts]
-  .some((m) => [...(m?.values() || [])].some((x) => !x.deleted && x.currency && x.currency !== S.settings.currency));
-
 function renderSettings() {
   const st = S.settings, tg = targets();
   const repeats = [...S.repeats.values()].filter((r) => !r.deleted);
   const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
   return `<h1>Settings</h1>
     <h2>Currency</h2><section class="card">
-      <div class="seg">${["VND", "SGD"].map((c) => `<button data-action="set-cur" data-cur="${c}" class="${st.currency === c ? "on" : ""}">${c === "VND" ? "₫ VND" : "S$ SGD"}</button>`).join("")}</div>
-      <p class="small muted">Used for amounts typed without a currency, and for totals and budgets.</p>
-      ${mixedCurrency() ? `<label class="field"><span>Exchange rate: 1 S$ = … ₫</span><input id="rate" inputmode="numeric" value="${st.rate}"></label>
-      <p class="small muted">Turns ${st.currency === "VND" ? "S$" : "₫"} amounts into ${sym()} for totals. Each entry keeps the rate from the day it was saved.</p>` : ""}</section>
+      <div class="seg">${Money.CURRENCIES.map((c) => `<button data-action="set-cur" data-cur="${c}" class="${st.currency === c ? "on" : ""}">${sym(c)} ${c}</button>`).join("")}</div>
+      <p class="small muted">Main currency: totals, budgets, wallets, goals and debts are all in it.
+        Log other currencies with the currency button, or type e.g. <b>45k pho</b> (₫), <b>4.50 sgd</b>, <b>5 usd</b>.</p>
+      ${Money.CURRENCIES.filter((c) => c !== st.currency).map((c) => `<label class="field"><span>${pairLabel(c, st.currency)}</span>
+        <input data-rate="${c}" inputmode="decimal" value="${rateText(pairValue(fxNow(), c, st.currency), c, st.currency)}" placeholder="type the rate"></label>`).join("")}
+      <p class="small muted">New entries use these rates. Each entry keeps the rate of its day; change one in Edit entry.</p></section>
     <h2>Money</h2><ul class="list">
       <li class="tap" data-action="goto-budgets"><span class="em">🎯</span><div class="mid">Budgets</div><span class="chev">›</span></li>
       <li class="tap" data-action="edit-limits"><span class="em">⏱️</span><div class="mid"><div>Daily &amp; weekly limits</div>
@@ -988,16 +1081,16 @@ function renderSettings() {
     <h2>Repeating</h2><ul class="list">${repeats.length ? repeats.map((r) => `<li class="tap" data-action="edit-repeat" data-id="${r.id}">
       <span class="em">${esc(cat(r.categoryId).emoji)}</span><div class="mid"><div>${esc(r.note || cat(r.categoryId).name)}</div>
       <div class="small muted">${r.active ? `Every month on the ${ordinal(r.day)}` : "Stopped"}</div></div>
-      <span class="amt ${r.kind === "income" ? "in" : ""}">${r.kind === "income" ? "+" : ""}${short(r.amount, r.currency)}</span></li>`).join("")
+      <span class="amt ${r.kind === "income" ? "in" : ""}">${r.kind === "income" ? "+" : ""}${short(inMain(r.amount, r.currency))}</span></li>`).join("")
       : `<li class="empty small">Nothing yet. Save your salary and tap Repeat, or add one here.</li>`}
       <li class="tap" data-action="edit-repeat" data-id=""><span class="em">＋</span><div class="mid link">Add repeating entry</div></li></ul>
     <h2>Wallets</h2><ul class="list">${liveWallets().map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}">
       <span class="em">${esc(w.emoji)}</span><div class="mid"><div>${esc(w.name)}</div>
-      <div class="small muted">${w.currency}${w.id === defaultWallet() ? " · default for new entries" : ""}</div></div><span class="chev">›</span></li>`).join("")}
+      <div class="small muted">${w.id === defaultWallet() ? "Default for new entries" : ""}</div></div><span class="chev">›</span></li>`).join("")}
       <li class="tap" data-action="edit-wallet" data-id=""><span class="em">＋</span><div class="mid link">Add wallet</div></li></ul>
     <p class="small muted" style="margin:-6px 4px 12px">${liveWallets().length > 1
       ? "Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>."
-      : "One wallet for everything. Add another only if you want to keep money apart (e.g. SGD)."}</p>
+      : "One wallet for everything. Add another only if you want to keep money apart (e.g. card, savings)."}</p>
     <h2>Privacy</h2><ul class="list"><li class="tap" data-action="lock-settings"><span class="em">🔒</span>
       <div class="mid"><div>App lock</div><div class="small muted">${S.lock ? "On: passcode" + (S.lock.credId ? " + Face ID" : "") : "Off"}</div></div><span class="chev">›</span></li></ul>
     <h2>Habits</h2><ul class="list">${liveHabits(true).map((h) => `<li class="tap" data-action="edit-habit" data-id="${h.id}">
@@ -1031,12 +1124,14 @@ function openEntrySheet(id) {
   if (e.kind === "transfer") return openTransferSheet(id);
   const opts = cats((c) => !c.hidden || c.id === e.categoryId)
     .map((c) => `<option value="${c.id}" ${c.id === e.categoryId ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("");
+  S.editFx = Money.entryFx(e, fxNow());
   sheet(`<h3>Edit entry</h3>
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
       <input name="amount" value="${plainAmount(e.amount, e.currency)}" autocapitalize="off"></label>
       <label class="field" style="width:110px"><span>Currency</span><select name="currency">
-        <option value="VND" ${e.currency === "VND" ? "selected" : ""}>₫ VND</option>
-        <option value="SGD" ${e.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+        ${Money.CURRENCIES.map((c) => `<option value="${c}" ${e.currency === c ? "selected" : ""}>${sym(c)} ${c}</option>`).join("")}</select></label></div>
+    <label class="field" id="fxrow" ${e.currency === cur() ? "hidden" : ""}><span>${pairLabel(e.currency, cur())} (this entry)</span>
+      <input name="fxrate" inputmode="decimal" value="${rateText(pairValue(S.editFx, e.currency, cur()), e.currency, cur())}" placeholder="type the rate"></label>
     <label class="field"><span>Category</span><select name="categoryId">${opts}</select></label>
     <label class="field"><span>Note</span><input name="note" value="${esc(e.note)}"></label>
     ${walletSelect("walletId", e.walletId || defaultWallet())}
@@ -1049,7 +1144,9 @@ function openEntrySheet(id) {
     const p = Parse.parseAmount(String(fd.get("amount")).trim(), currency);
     if (!p || p.amount <= 0) throw new Error("Enter an amount");
     const categoryId = fd.get("categoryId");
-    await save("entries", [{ ...e, amount: p.amount, currency: p.currency, categoryId,
+    // Only this entry's rate changes; the main currency's value stays put.
+    const fx = p.currency === cur() ? S.editFx : withPair(S.editFx, p.currency, cur(), readRate(fd.get("fxrate"), p.currency, cur()));
+    await save("entries", [{ ...e, amount: p.amount, currency: p.currency, fx, categoryId,
       kind: categoryId === "income" ? "income" : "expense", note: String(fd.get("note")).trim(), date: fd.get("date") || e.date,
       walletId: fd.get("walletId") || e.walletId }]);
   });
@@ -1058,7 +1155,7 @@ function openEntrySheet(id) {
 function openBudgetSheet(id) {
   const m = S.month, b = Money.budgetFor([...S.budgets.values()], id, m);
   const c = id === "__all" ? null : cat(id);
-  const value = b ? plainAmount(Money.convert(b.amount, b.currency, cur(), S.settings.rate), cur()) : "";
+  const value = b ? plainAmount(Money.convert(b.amount, b.currency, cur(), fxNow()), cur()) : "";
   sheet(`<h3>${c ? esc(c.emoji + " " + c.name) : "🎯 Overall budget"}</h3>
     <label class="field"><span>Monthly budget in ${sym()}, from ${monthLabel(m)} on</span>
       <input name="amount" value="${value}" placeholder="e.g. 3tr" autocapitalize="off"></label>
@@ -1144,10 +1241,7 @@ function openRepeatSheet(id) {
   sheet(`<h3>${id ? "Repeating entry" : "New repeating entry"}</h3>
     <label class="field"><span>Name</span><input name="note" value="${esc(r.note)}" placeholder="e.g. Salary, Rent, Netflix"></label>
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
-      <input name="amount" value="${r.amount === "" ? "" : plainAmount(r.amount, r.currency)}" placeholder="e.g. 25tr" autocapitalize="off"></label>
-      <label class="field" style="width:110px"><span>Currency</span><select name="currency">
-        <option value="VND" ${r.currency === "VND" ? "selected" : ""}>₫ VND</option>
-        <option value="SGD" ${r.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+      <input name="amount" value="${r.amount === "" ? "" : plainAmount(inMain(r.amount, r.currency), cur())}" placeholder="e.g. 25tr" autocapitalize="off"></label></div>
     <label class="field"><span>Category</span><select name="categoryId">${opts}</select></label>
     <label class="field"><span>Day of the month (29–31 fall on the last day of shorter months)</span>
       <input name="day" inputmode="numeric" value="${r.day}"></label>
@@ -1155,15 +1249,14 @@ function openRepeatSheet(id) {
     <p class="small muted">It's added the first time you open the app on or after that day. A change applies from the next one; past months stay as they are.</p>
     ${actions(id ? `<button type="button" class="btn danger" data-action="delete-repeat" data-id="${id}">Delete</button>` : "")}`,
   async (fd) => {
-    const currency = fd.get("currency");
-    const p = Parse.parseAmount(String(fd.get("amount")).trim(), currency);
-    if (!p || p.amount <= 0) throw new Error("Enter an amount");
+    const amount = readAmount(fd.get("amount"), cur());
+    if (!amount) throw new Error("Enter an amount");
     const day = Math.round(Number(fd.get("day")));
     if (!(day >= 1 && day <= 31)) throw new Error("Day must be 1 to 31");
     const categoryId = fd.get("categoryId");
     const startMonth = r.startMonth || (day >= Number(t.slice(8)) ? Money.monthOf(t) : Money.addMonths(Money.monthOf(t), 1));
     await save("repeats", [{ ...r, id: r.id || uuid(), note: String(fd.get("note")).trim() || cat(categoryId).name,
-      amount: p.amount, currency: p.currency, categoryId, kind: categoryId === "income" ? "income" : "expense",
+      amount, currency: cur(), categoryId, kind: categoryId === "income" ? "income" : "expense",
       day, active: fd.get("active") === "on", startMonth }]);
     await applyRepeats();
   });
@@ -1172,7 +1265,7 @@ function openRepeatSheet(id) {
 function welcome() {
   const d = $("#sheet");
   d.innerHTML = `<div class="welcome"><h3>Welcome to KhangJournal</h3><p>Which currency do you use most?</p>
-    <div class="seg"><button data-action="welcome" data-cur="VND">₫ VND</button><button data-action="welcome" data-cur="SGD">S$ SGD</button></div>
+    <div class="seg">${Money.CURRENCIES.map((c) => `<button data-action="welcome" data-cur="${c}">${sym(c)} ${c}</button>`).join("")}</div>
     <p class="small muted">Amounts typed without a currency use it, and totals are shown in it. You can switch any time.</p></div>`;
   d.oncancel = (ev) => ev.preventDefault();
   d.showModal();
@@ -1253,7 +1346,7 @@ function walletSelect(name, selected, label = "Wallet") {
   const ws = liveWallets();
   if (ws.length < 2 && name === "walletId") return "";
   return `<label class="field"><span>${label}</span><select name="${name}">${ws.map((w) =>
-    `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(w.emoji + " " + w.name)} (${w.currency})</option>`).join("")}</select></label>`;
+    `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(w.emoji + " " + w.name)}</option>`).join("")}</select></label>`;
 }
 // Once only: one wallet in the default currency.
 async function ensureWallets() {
@@ -1281,7 +1374,7 @@ async function mergeCashAndBank() {
       else if (from !== e.walletId || to !== e.toWalletId) moved.push({ ...e, walletId: from, toWalletId: to });
     }
     if (moved.length) await save("entries", moved);
-    const opening = (cash.opening || 0) + Money.convert(bank.opening || 0, bank.currency, cash.currency, S.settings.rate);
+    const opening = (cash.opening || 0) + Money.convert(bank.opening || 0, bank.currency, cash.currency, fxNow());
     await save("wallets", [
       { ...cash, opening: Math.round(opening * 100) / 100,
         ...(cash.name === "Cash" ? { name: "Wallet", emoji: "👛" } : {}) },
@@ -1291,17 +1384,17 @@ async function mergeCashAndBank() {
   }
   await DB.setMeta("merged_cash_bank", true);
 }
-const balances = () => Money.walletBalances([...S.wallets.values()], [...S.entries.values()], S.settings.rate, defaultWallet());
+const balances = () => Money.walletBalances([...S.wallets.values()], [...S.entries.values()], fxNow(), defaultWallet());
 
 function walletsCard() {
   const ws = liveWallets();
   if (!ws.length) return "";
   const bal = balances();
-  const total = ws.reduce((s, w) => s + Money.convert(bal.get(w.id) || 0, w.currency, cur(), S.settings.rate), 0);
+  const total = ws.reduce((s, w) => s + Money.convert(bal.get(w.id) || 0, w.currency, cur(), fxNow()), 0);
   const one = ws.length === 1;
   return `<h2 class="row"><span>${one ? "Balance" : "Wallets"}</span><span class="amt">${one ? "" : fmt(total)}</span></h2>
     <ul class="list">${ws.map((w) => `<li class="tap" data-action="edit-wallet" data-id="${w.id}"><span class="em">${esc(w.emoji)}</span>
-      <div class="mid">${esc(w.name)}</div><span class="amt ${(bal.get(w.id) || 0) < 0 ? "neg" : ""}">${fmt(bal.get(w.id) || 0, w.currency)}</span></li>`).join("")}
+      <div class="mid">${esc(w.name)}</div><span class="amt ${(bal.get(w.id) || 0) < 0 ? "neg" : ""}">${fmt(inMain(bal.get(w.id) || 0, w.currency))}</span></li>`).join("")}
       ${one ? "" : `<li class="tap" data-action="transfer"><span class="em">⇄</span><div class="mid link">Move money between wallets</div></li>`}</ul>`;
 }
 
@@ -1312,21 +1405,19 @@ function openWalletSheet(id) {
     <div style="display:flex;gap:8px">${emojiField(w.emoji)}
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(w.name)}" placeholder="e.g. MoMo, Card, SGD cash"></label></div>
     ${emojiPanel("wallet")}
-    <label class="field"><span>Currency</span><select name="currency">
-      <option value="VND" ${w.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${w.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label>
-    <label class="field"><span>Balance right now</span><input name="balance" value="${plainAmount(now, w.currency)}" autocapitalize="off"></label>
+    <label class="field"><span>Balance right now, in ${sym()}</span><input name="balance" value="${plainAmount(inMain(now, w.currency), cur())}" autocapitalize="off"></label>
     <p class="small muted">Enter what's really in it today; the app takes it from there. Change it any time to correct the balance.</p>
     <label class="check"><input type="checkbox" name="isDefault" ${w.id && w.id === defaultWallet() ? "checked" : ""}> Default for new entries</label>
     ${actions(id && id !== defaultWallet() ? `<button type="button" class="btn danger" data-action="delete-wallet" data-id="${id}">Delete</button>` : "")}`,
   async (fd) => {
     const name = String(fd.get("name")).trim();
     if (!name) throw new Error("Enter a name");
-    const currency = fd.get("currency");
+    const currency = cur();
     const raw = String(fd.get("balance") || "0").trim();
     const want = raw ? readSigned(raw, currency) : 0;
     // Shift the opening balance so the computed balance becomes what you typed (in the new currency if it changed).
-    const base = id ? Money.convert(w.opening || 0, w.currency, currency, S.settings.rate) : 0;
-    const nowIn = id ? Money.convert(now, w.currency, currency, S.settings.rate) : 0;
+    const base = id ? Money.convert(w.opening || 0, w.currency, currency, fxNow()) : 0;
+    const nowIn = id ? Money.convert(now, w.currency, currency, fxNow()) : 0;
     const [saved] = await save("wallets", [{ ...w, id: w.id || uuid(), emoji: String(fd.get("emoji")).trim() || "👛", name, currency,
       opening: Math.round((base + (want - nowIn)) * 100) / 100, archived: false, order: w.order ?? liveWallets().length }]);
     if (fd.get("isDefault") === "on" && saved.id !== defaultWallet()) await saveSettings({ defaultWallet: saved.id });
@@ -1354,9 +1445,9 @@ function openTransferSheet(id) {
     if (!amount) throw new Error("Enter an amount");
     const raw = String(fd.get("toAmount") || "").trim();
     const toAmount = b.currency === a.currency ? amount
-      : raw ? readAmount(raw, b.currency) : Math.round(Money.convert(amount, a.currency, b.currency, S.settings.rate) * 100) / 100;
+      : raw ? readAmount(raw, b.currency) : Math.round(Money.convert(amount, a.currency, b.currency, fxNow()) * 100) / 100;
     await save("entries", [{ ...(e || { id: uuid(), created_at: nowIso() }), kind: "transfer", categoryId: null,
-      amount, currency: a.currency, rate: S.settings.rate, walletId: a.id, toWalletId: b.id, toAmount, toCurrency: b.currency,
+      amount, currency: a.currency, fx: fxNow(), walletId: a.id, toWalletId: b.id, toAmount, toCurrency: b.currency,
       note: String(fd.get("note")).trim(), date: fd.get("date") || today() }]);
   });
 }
@@ -1366,7 +1457,7 @@ function dailySpent() {
   const out = new Map();
   for (const e of liveEntries()) {
     if (e.kind !== "expense") continue;
-    out.set(e.date, (out.get(e.date) || 0) + Money.entryValue(e, cur(), S.settings.rate));
+    out.set(e.date, (out.get(e.date) || 0) + Money.entryValue(e, cur(), fxNow()));
   }
   return out;
 }
@@ -1399,7 +1490,7 @@ async function shareFiles(files) {
   }
 }
 async function exportCsv() {
-  const rate = S.settings.rate, t = today();
+  const rate = fxNow(), t = today();
   const money = [["Date", "Type", "Category", "Need/Want", "Note", "Amount", "Currency", `Amount in ${cur()}`, "Wallet", "To wallet", "Received", "Received currency"]];
   for (const e of liveEntries().sort((a, b) => a.date.localeCompare(b.date))) {
     const tr = e.kind === "transfer", c = cat(e.categoryId);
@@ -1603,7 +1694,7 @@ function categoryRings(period) {
 }
 // What "Automatic" does, with a fixed example and the same sum done with your own budgets.
 function limitsHelp() {
-  const t = today(), m = Money.monthOf(t), dim = Money.daysInMonth(m), rate = S.settings.rate;
+  const t = today(), m = Money.monthOf(t), dim = Money.daysInMonth(m), rate = fxNow();
   const ex = limitsSettings().exclude ?? Money.DEFAULT_EXCLUDE;
   const budgetOf = (id) => { const b = Money.budgetFor([...S.budgets.values()], id, m); return b ? Money.convert(b.amount, b.currency, cur(), rate) : 0; };
   const overall = budgetOf("__all");
@@ -1640,7 +1731,7 @@ function limitsHelp() {
 function openLimitsSheet() {
   const set = limitsSettings(), L = calc().limits(today());
   const ex = new Set(set.exclude ?? Money.DEFAULT_EXCLUDE);
-  const val = (v) => (v ? plainAmount(Money.convert(v, set.currency || cur(), cur(), S.settings.rate), cur()) : "");
+  const val = (v) => (v ? plainAmount(Money.convert(v, set.currency || cur(), cur(), fxNow()), cur()) : "");
   sheet(`<div class="sheet-head"><h3>Daily &amp; weekly limits</h3>
       <button type="button" class="helpbtn" data-action="limits-help" aria-expanded="false">ⓘ Help</button></div>
     <div class="help" hidden>${limitsHelp()}</div>
@@ -1685,7 +1776,7 @@ async function usualAdd(i) {
   const x = Smart.usualEntries([...S.entries.values()], today())[i];
   if (!x) return;
   const [e] = await save("entries", [{ id: uuid(), created_at: nowIso(), date: today(), amount: x.amount, currency: x.currency,
-    rate: S.settings.rate, note: x.note, categoryId: x.categoryId, kind: x.kind, walletId: defaultWallet() }]);
+    fx: fxNow(), note: x.note, categoryId: x.categoryId, kind: x.kind, walletId: defaultWallet() }]);
   render();
   afterSave(e);
 }
@@ -1729,15 +1820,16 @@ function askBackupPassword(text) {
 
 // ---------- savings goals ----------
 const liveGoals = () => [...S.goals.values()].filter((g) => !g.deleted).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-const goalOf = (g) => Money.goalProgress(g, [...S.entries.values()], S.settings.rate, today());
+const goalTarget = (g) => inMain(g.target, g.currency);
+const goalOf = (g) => Money.goalProgress({ ...g, currency: cur(), target: goalTarget(g) }, [...S.entries.values()], fxNow(), today());
 function goalsCard() {
   const gs = liveGoals();
   return `<h2>🎯 Savings goals</h2><ul class="list">${gs.map((g) => {
     const p = goalOf(g);
-    const plan = p.done ? "Reached 🎉" : p.perMonth ? `save ${short(p.perMonth, g.currency)} a month · ${p.monthsLeft} month${p.monthsLeft === 1 ? "" : "s"} left`
-      : g.by ? "deadline passed" : `${short(p.left, g.currency)} to go`;
+    const plan = p.done ? "Reached 🎉" : p.perMonth ? `save ${short(p.perMonth, cur())} a month · ${p.monthsLeft} month${p.monthsLeft === 1 ? "" : "s"} left`
+      : g.by ? "deadline passed" : `${short(p.left, cur())} to go`;
     return `<li class="tap" data-action="goal-edit" data-id="${g.id}">${ring(p.pct, 48, 6)}
-      <div class="mid"><div>${esc(g.emoji)} ${esc(g.name)}</div><div class="small muted">${short(p.saved, g.currency)} of ${short(g.target, g.currency)} · ${plan}</div></div>
+      <div class="mid"><div>${esc(g.emoji)} ${esc(g.name)}</div><div class="small muted">${short(p.saved, cur())} of ${short(goalTarget(g), cur())} · ${plan}</div></div>
       <span class="chev">›</span></li>`;
   }).join("")}
     <li class="tap" data-action="goal-edit" data-id=""><span class="em">＋</span><div class="mid link">New goal</div></li></ul>`;
@@ -1747,17 +1839,16 @@ function openGoalSheet(id) {
   const p = id ? goalOf(g) : null;
   const moves = id ? liveEntries().filter((e) => e.kind === "goal" && e.goalId === id).sort((a, b) => b.date.localeCompare(a.date)) : [];
   sheet(`<h3>${id ? esc(g.emoji + " " + g.name) : "New savings goal"}</h3>
-    ${p ? `<div class="goalhead">${ring(p.pct, 72, 8)}<div><b>${fmt(p.saved, g.currency)}</b> of ${fmt(g.target, g.currency)}
-      <div class="small muted">${p.done ? "Reached 🎉" : p.perMonth ? `Save ${fmt(p.perMonth, g.currency)} a month to make it` : `${fmt(p.left, g.currency)} to go`}</div></div></div>
+    ${p ? `<div class="goalhead">${ring(p.pct, 72, 8)}<div><b>${fmt(p.saved, cur())}</b> of ${fmt(goalTarget(g), cur())}
+      <div class="small muted">${p.done ? "Reached 🎉" : p.perMonth ? `Save ${fmt(p.perMonth, cur())} a month to make it` : `${fmt(p.left, cur())} to go`}</div></div></div>
       <div style="display:flex;gap:8px;margin:12px 0"><button type="button" class="btn" style="flex:1" data-action="goal-money" data-id="${id}" data-dir="1">＋ Add money</button>
         <button type="button" class="btn plain" style="flex:1" data-action="goal-money" data-id="${id}" data-dir="-1">− Take out</button></div>` : ""}
     <div style="display:flex;gap:8px">${emojiField(g.emoji)}
       <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(g.name)}" placeholder="e.g. Japan trip, Emergency fund"></label></div>
     ${emojiPanel("category")}
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Target</span>
-      <input name="target" value="${g.target ? plainAmount(g.target, g.currency) : ""}" placeholder="e.g. 30tr" autocapitalize="off"></label>
-      <label class="field" style="width:110px"><span>Currency</span><select name="currency">
-        <option value="VND" ${g.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${g.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+      <input name="target" value="${g.target ? plainAmount(goalTarget(g), cur()) : ""}" placeholder="e.g. 30tr" autocapitalize="off"></label>
+</div>
     <label class="field"><span>Reach it by (optional)</span><input type="month" name="by" value="${g.by || ""}"></label>
     ${moves.length ? `<h2>History</h2><ul class="list">${moves.map(entryRow).join("")}</ul>` : ""}
     <p class="small muted">Money you put in leaves your wallet balance but doesn't count as spending.</p>
@@ -1765,7 +1856,7 @@ function openGoalSheet(id) {
   async (fd) => {
     const name = String(fd.get("name")).trim();
     if (!name) throw new Error("Enter a name");
-    const currency = fd.get("currency");
+    const currency = cur();
     const target = readAmount(fd.get("target"), currency);
     if (!target) throw new Error("Enter a target");
     await save("goals", [{ ...g, id: g.id || uuid(), emoji: String(fd.get("emoji")).trim() || "🎯", name, target, currency,
@@ -1779,12 +1870,12 @@ function openGoalMoneySheet(id, dir) {
     ${walletSelect("walletId", defaultWallet(), dir > 0 ? "From wallet" : "Back to wallet")}
     <label class="field"><span>Date</span><input type="date" name="date" value="${today()}"></label>${actions()}`,
   async (fd) => {
-    const amount = readAmount(fd.get("amount"), g.currency);
+    const amount = readAmount(fd.get("amount"), cur());
     if (!amount) throw new Error("Enter an amount");
-    await save("entries", [{ id: uuid(), created_at: nowIso(), kind: "goal", goalId: id, amount: dir * amount, currency: g.currency,
-      rate: S.settings.rate, note: g.name, categoryId: null, walletId: fd.get("walletId") || defaultWallet(), date: fd.get("date") || today() }]);
+    await save("entries", [{ id: uuid(), created_at: nowIso(), kind: "goal", goalId: id, amount: dir * amount, currency: cur(),
+      fx: fxNow(), note: g.name, categoryId: null, walletId: fd.get("walletId") || defaultWallet(), date: fd.get("date") || today() }]);
     const p = goalOf(g);
-    toast(p.done ? `🎉 ${g.name} reached!` : `${g.name}: ${short(p.saved, g.currency)} of ${short(g.target, g.currency)}`);
+    toast(p.done ? `🎉 ${g.name} reached!` : `${g.name}: ${short(p.saved, cur())} of ${short(goalTarget(g), cur())}`);
   });
 }
 
@@ -1794,19 +1885,19 @@ const liveDebts = () => [...S.debts.values()].filter((d) => !d.deleted);
 function debtsCard() {
   const open = liveDebts().filter((d) => !d.settled).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const paid = liveDebts().filter((d) => d.settled).length;
-  const sum = (dir) => open.filter((d) => d.dir === dir).reduce((a, d) => a + Money.convert(d.amount, d.currency, cur(), S.settings.rate), 0);
+  const sum = (dir) => open.filter((d) => d.dir === dir).reduce((a, d) => a + Money.convert(d.amount, d.currency, cur(), fxNow()), 0);
   const they = sum("they"), me = sum("me");
   return `<h2>🤝 Who owes whom</h2>
     ${they || me ? `<div class="small owesum">${they ? `Owed to you <b class="amt in">${short(they)}</b>` : ""}${they && me ? " · " : ""}${me ? `You owe <b class="amt neg">${short(me)}</b>` : ""}</div>` : ""}
     <ul class="list">${open.map((d) => `<li class="tap" data-action="debt-edit" data-id="${d.id}"><span class="em">${d.dir === "they" ? "🫴" : "🫳"}</span>
       <div class="mid"><div>${d.dir === "they" ? `${esc(d.person)} owes you` : `You owe ${esc(d.person)}`}</div>
       <div class="small muted">${esc(d.note || "")}${d.note ? " · " : ""}${d.date ? dayLabel(d.date) : ""}</div></div>
-      <span class="amt ${d.dir === "they" ? "in" : "neg"}">${fmt(d.amount, d.currency)}</span></li>`).join("")}
+      <span class="amt ${d.dir === "they" ? "in" : "neg"}">${fmt(inMain(d.amount, d.currency))}</span></li>`).join("")}
       <li class="tap" data-action="debt-edit" data-id=""><span class="em">＋</span><div class="mid link">Add</div></li>
       ${paid ? `<li class="tap small muted" data-action="debts-paid-toggle"><span class="em">✓</span><div class="mid">${paid} paid back ${S.showPaid ? "▴" : "▾"}</div></li>` : ""}
       ${S.showPaid ? liveDebts().filter((d) => d.settled).map((d) => `<li class="tap muted" data-action="debt-edit" data-id="${d.id}"><span class="em">✓</span>
         <div class="mid"><s>${d.dir === "they" ? `${esc(d.person)} owed you` : `You owed ${esc(d.person)}`}</s><div class="small">paid back ${d.settledOn ? dayLabel(d.settledOn) : ""}</div></div>
-        <span class="amt">${fmt(d.amount, d.currency)}</span></li>`).join("") : ""}</ul>`;
+        <span class="amt">${fmt(inMain(d.amount, d.currency))}</span></li>`).join("") : ""}</ul>`;
 }
 function openDebtSheet(id) {
   const d = id ? S.debts.get(id) : { id: "", dir: "they", person: "", amount: "", currency: cur(), note: "", date: today(), settled: false };
@@ -1816,9 +1907,7 @@ function openDebtSheet(id) {
       <label class="segopt"><input type="radio" name="dir" value="me" ${d.dir === "me" ? "checked" : ""} hidden><span>I owe them</span></label></div>
     <label class="field"><span>Who</span><input name="person" value="${esc(d.person)}" placeholder="e.g. Minh"></label>
     <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
-      <input name="amount" value="${d.amount === "" ? "" : plainAmount(d.amount, d.currency)}" placeholder="e.g. 150k" autocapitalize="off"></label>
-      <label class="field" style="width:110px"><span>Currency</span><select name="currency">
-        <option value="VND" ${d.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${d.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+      <input name="amount" value="${d.amount === "" ? "" : plainAmount(inMain(d.amount, d.currency), cur())}" placeholder="e.g. 150k" autocapitalize="off"></label></div>
     <label class="field"><span>For (optional)</span><input name="note" value="${esc(d.note || "")}" placeholder="e.g. dinner, Grab"></label>
     <label class="field"><span>Date</span><input type="date" name="date" value="${d.date || today()}"></label>
     ${id ? `<label class="check"><input type="checkbox" name="settled" ${d.settled ? "checked" : ""}> Paid back</label>` : ""}
@@ -1826,7 +1915,7 @@ function openDebtSheet(id) {
   async (fd) => {
     const person = String(fd.get("person")).trim();
     if (!person) throw new Error("Enter a name");
-    const currency = fd.get("currency");
+    const currency = cur();
     const amount = readAmount(fd.get("amount"), currency);
     if (!amount) throw new Error("Enter an amount");
     const settled = fd.get("settled") === "on";
@@ -1915,8 +2004,8 @@ function renderReview() {
   }
   const goalLines = liveGoals().map((g) => {
     const put = liveEntries().filter((e) => e.kind === "goal" && e.goalId === g.id && Money.monthOf(e.date) === m)
-      .reduce((a, e) => a + Money.convert(e.amount, e.currency, g.currency, e.rate || S.settings.rate), 0);
-    return put ? `<div class="row"><span>${esc(g.emoji + " " + g.name)}</span><b class="amt">+${short(put, g.currency)}</b></div>` : "";
+      .reduce((a, e) => a + Money.entryValue(e, cur(), fxNow()), 0);
+    return put ? `<div class="row"><span>${esc(g.emoji + " " + g.name)}</span><b class="amt">+${short(put)}</b></div>` : "";
   }).join("");
   const hs = liveHabits(true).filter((h) => h.start <= end);
   const habitLines = hs.map((h) => {
@@ -1981,10 +2070,20 @@ async function onAction(el) {
     case "view": go({ tab: "money", view: { name: el.dataset.view, id, group: el.dataset.group } }); break;
     case "back": goBack(); break;
     case "goto-budgets": go({ tab: "money", view: { name: "budgets" } }); break;
-    case "toggle-cur":
+    case "toggle-cur": {
+      // Cycles this entry's currency (main first); the main currency only changes in Settings.
+      const keep = $("#qe-text")?.value;
+      const order = [cur(), ...Money.CURRENCIES.filter((c) => c !== cur())];
+      const next = order[(order.indexOf(inCur()) + 1) % order.length];
+      S.inCur = next === cur() ? null : next;
+      render();
+      if (keep && $("#qe-text")) { $("#qe-text").value = keep; updatePreview(); }
+      break;
+    }
     case "set-cur": {
       const keep = $("#qe-text")?.value;
-      await saveSettings({ currency: a === "set-cur" ? el.dataset.cur : cur() === "VND" ? "SGD" : "VND" });
+      await saveSettings({ currency: el.dataset.cur });
+      S.inCur = null;
       render();
       if (keep && $("#qe-text")) { $("#qe-text").value = keep; updatePreview(); }
       break;
@@ -2079,9 +2178,9 @@ async function onAction(el) {
     case "edit-habit": openHabitSheet(id); break;
     case "delete-habit": {
       const h = S.habits.get(id);
-      await save("habits", [{ ...h, deleted: true }]);
+      const [after] = await save("habits", [{ ...h, deleted: true }]);
       $("#sheet").close(); S.habitView = { name: "main" }; render();
-      toast(`${h.name} deleted`, [{ label: "Undo", fn: async () => { await save("habits", [{ ...h, deleted: false }]); render(); } }]);
+      undoable(`${h.name} deleted`, "habits", { ...h, deleted: false }, after);
       break;
     }
     case "day-set": {
@@ -2104,12 +2203,13 @@ async function onAction(el) {
     case "edit-mood": openMoodSheet(id); break;
     case "mood-del": {
       const m = S.moods.get(id);
-      await save("moods", [{ ...m, deleted: true }]);
+      const [after] = await save("moods", [{ ...m, deleted: true }]);
       $("#sheet").close(); render();
-      toast("Check-in deleted", [{ label: "Undo", fn: async () => { await save("moods", [{ ...m, deleted: false }]); render(); } }]);
+      undoable("Check-in deleted", "moods", { ...m, deleted: false }, after);
       break;
     }
     case "edit-tags": openTagsSheet(); break;
+    case "undo": await undo(id); break;
     case "welcome":
       await saveSettings({ currency: el.dataset.cur });
       await ensureWallets();
@@ -2204,7 +2304,7 @@ document.addEventListener("submit", (ev) => {
 new MutationObserver(() => document.documentElement.classList.toggle("sheet-open", $("#sheet").open))
   .observe($("#sheet"), { attributes: true, attributeFilter: ["open"] });
 // The same while typing an amount: nothing scrolls until the box loses focus (tap outside or close the keyboard).
-const MONEY_INPUTS = "#qe-text, #rate, #sheet input[name=amount], #sheet input[name=toAmount], #sheet input[name=balance], " +
+const MONEY_INPUTS = "#qe-text, [data-rate], #sheet input[name=fxrate], #sheet input[name=amount], #sheet input[name=toAmount], #sheet input[name=balance], " +
   "#sheet input[name=income], #sheet input[name=max]";
 const freezes = (el) => el.matches("#sheet select") || el.matches(MONEY_INPUTS);
 document.addEventListener("focusin", (ev) => {
@@ -2228,10 +2328,23 @@ document.addEventListener("toggle", (ev) => { if (ev.target.dataset?.fold) S.fol
 document.addEventListener("input", (ev) => {
   if (ev.target.classList.contains("emoji-own") && ev.target.value.trim()) setEmoji([...new Intl.Segmenter().segment(ev.target.value.trim())][0].segment); if (ev.target.id === "qe-text") updatePreview(); });
 document.addEventListener("change", async (ev) => {
-  if (ev.target.id === "rate") {
-    const v = Number(String(ev.target.value).replace(/[.,\s]/g, ""));
-    if (v > 0) { await saveSettings({ rate: v }); toast(`1 S$ = ${v.toLocaleString("vi-VN")} ₫`); }
-    else { ev.target.value = S.settings.rate; toast("Enter a rate, e.g. 19500"); }
+  const rc = ev.target.dataset?.rate;
+  if (rc) {
+    try {
+      const v = readRate(ev.target.value, rc, cur());
+      await saveSettings({ fx: withPair(fxNow(), rc, cur(), v) });
+      toast(pairLabel(rc, cur()).replace("…", rateText(v, rc, cur())));
+    } catch (err) {
+      ev.target.value = rateText(pairValue(fxNow(), rc, cur()), rc, cur());
+      toast(err.message);
+    }
+  }
+  // Edit entry: the rate box follows the currency picked.
+  if (ev.target.matches?.("#sheet select[name=currency]") && $("#fxrow")) {
+    const c = ev.target.value;
+    $("#fxrow").hidden = c === cur();
+    $("#fxrow span").textContent = pairLabel(c, cur()) + " (this entry)";
+    $("#fxrow input").value = rateText(pairValue(S.editFx, c, cur()), c, cur());
   }
 });
 $("#restore-file").onchange = async (ev) => {
@@ -2287,6 +2400,7 @@ document.addEventListener("input", (ev) => {
   S.lock = (await DB.getMeta("lock")) || null;
   S.backupPw = (await DB.getMeta("backup_pw")) || null;
   S.reviewSeen = (await DB.getMeta("review_seen")) || null;
+  S.undos = (await DB.getMeta("undo_log")) || [];
   if (S.lock) showLock();
   if (!(await DB.getMeta("seeded_habits"))) { // once only, so deleting Jogging doesn't bring it back
     if (!S.habits.size) await save("habits", [Defaults.starterHabit(today())]);
@@ -2302,7 +2416,7 @@ document.addEventListener("input", (ev) => {
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController) location.reload(); });
   }
   if (!S.settings) {
-    S.settings = { id: "settings", currency: "VND", rate: 19500, targets: { need: 50, want: 30, save: 20 } };
+    S.settings = { id: "settings", currency: "SGD", fx: { SGD: 1, VND: 19500 }, targets: { need: 50, want: 30, save: 20 } };
     render();
     welcome();
   } else {

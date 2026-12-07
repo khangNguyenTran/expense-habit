@@ -2,7 +2,8 @@
 // Amounts: k / tr / m always mean VND: 45k, 1tr, 1tr2 (1,200,000), 1.5tr, 2m.
 // Without a suffix the currency decides the separators:
 //   VND: . and , separate thousands (45.000 = 45000); SGD: . is the decimal point (4.50).
-// Currency markers: 5sgd, s$5, $5, 5$, "5 sgd" mean SGD; 45000đ, 45000₫, "45000 vnd" mean VND.
+// Currency markers: 5sgd, s$5, $5, 5$, "5 sgd" mean SGD; 5usd, us$5, "5 usd" mean USD;
+// 45000đ, 45000₫, "45000 vnd" mean VND. A bare $ stays SGD.
 (function (root) {
   const MULT = { k: 1e3, tr: 1e6, m: 1e6 };
 
@@ -25,7 +26,9 @@
   // One token, with an optional currency marker stuck to it.
   function parseToken(tok, currency) {
     const t = tok.toLowerCase();
-    let m = t.match(/^(?:s\$|\$)([\d.,]+)$/) || t.match(/^([\d.,]+)(?:sgd|s\$|\$)$/);
+    let m = t.match(/^us\$([\d.,]+)$/) || t.match(/^([\d.,]+)(?:usd|us\$)$/);   // before SGD: "5us$" ends in "s$"
+    if (m) return parseAmount(m[1], "USD");
+    m = t.match(/^(?:s\$|\$)([\d.,]+)$/) || t.match(/^([\d.,]+)(?:sgd|s\$|\$)$/);
     if (m) return parseAmount(m[1], "SGD");
     m = t.match(/^(.+?)(?:đ|₫|vnd)$/);
     if (m) {
@@ -63,6 +66,7 @@
       } else if (THOUSAND.includes(next)) {
         if (after === "ruoi") { out.push(n + ".5k"); i += 2; } else { out.push(n + "k"); i += 1; }
       } else if (DOLLAR.includes(next)) { out.push(n + "sgd"); i += 1; }
+      else if (next === "usd" || next === "us$") { out.push(n + "usd"); i += 1; }
       else if (DONG.includes(next)) { out.push(n + "đ"); i += 1; }
       else out.push(n);
     }
@@ -93,6 +97,7 @@
       const next = rest[i] !== undefined ? fold(rest[i]) : "";
       let cur = r.currency;
       if (["sgd", "s$"].includes(next)) { rest.splice(i, 1); if (cur !== "SGD") cur = "SGD"; }
+      else if (["usd", "us$"].includes(next)) { rest.splice(i, 1); cur = "USD"; }
       else if (["vnd", "d", "₫"].includes(next)) { rest.splice(i, 1); cur = "VND"; }
       let amount = r.amount;
       if (cur !== r.currency) amount = parseAmount(tokens[i], cur).amount;

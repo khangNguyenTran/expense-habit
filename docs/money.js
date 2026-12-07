@@ -23,12 +23,25 @@
     return new Date(y, m, 0).getDate();
   }
 
-  // rate = how many VND one SGD buys.
-  function convert(amount, from, to, rate) {
+  // Exchange rates are a table: how much of each currency one unit of a shared base buys,
+  // e.g. { SGD: 1, VND: 19500, USD: 0.74 }. Only the ratios matter, so the base can be anything.
+  // Older data passes a plain number instead: how many VND one SGD buys.
+  const CURRENCIES = ["VND", "SGD", "USD"];
+  const table = (fx) => (fx && typeof fx === "object" ? fx : { SGD: 1, VND: fx || 19500 });
+  function convert(amount, from, to, fx) {
     if (from === to) return amount;
-    return from === "SGD" ? amount * rate : amount / rate;
+    const t = table(fx);
+    if (!(t[from] > 0) || !(t[to] > 0)) return amount; // no rate typed yet for one of them
+    return (amount / t[from]) * t[to];
   }
-  const entryValue = (e, cur, rate) => convert(e.amount, e.currency, cur, e.rate || rate);
+  // The rates an entry was saved with. Old entries only kept VND per SGD (`rate`); it fixes that pair,
+  // and any other currency comes from today's table.
+  function entryFx(e, fx) {
+    if (e.fx) return e.fx;
+    const t = table(fx);
+    return typeof e.rate === "number" && t.SGD > 0 ? { ...t, VND: e.rate * t.SGD } : t;
+  }
+  const entryValue = (e, cur, fx) => convert(e.amount, e.currency, cur, entryFx(e, fx));
 
   const live = (list) => list.filter((r) => !r.deleted);
 
@@ -53,7 +66,7 @@
 
   // ctx = { entries, categories, budgets, settings: { currency, rate, targets } }
   function makeCalc(ctx) {
-    const { currency: cur, rate } = ctx.settings;
+    const cur = ctx.settings.currency, rate = ctx.settings.fx || ctx.settings.rate;
     const cats = new Map(live(ctx.categories).map((c) => [c.id, c]));
     const byMonth = new Map();
     for (const e of live(ctx.entries)) {
@@ -247,7 +260,7 @@
         if (date > today) break;
         const id = "rep-" + r.id + "-" + m;
         if (existingIds.has(id)) continue;
-        out.push({ id, date, amount: r.amount, currency: r.currency, rate, note: r.note,
+        out.push({ id, date, amount: r.amount, currency: r.currency, fx: table(rate), note: r.note,
           categoryId: r.categoryId, kind: r.kind, repeatId: r.id });
       }
     }
@@ -264,7 +277,7 @@
       if (w) bal.set(id, bal.get(id) + convert(amount, currency, w.currency, r));
     };
     for (const e of live(entries)) {
-      const r = e.rate || rate, from = e.walletId || defaultId;
+      const r = entryFx(e, rate), from = e.walletId || defaultId;
       if (e.kind === "income") add(from, e.amount, e.currency, r);
       else if (e.kind === "goal") add(from, -e.amount, e.currency, r); // set aside for a goal (negative = taken back)
       else if (e.kind === "transfer") {
@@ -289,7 +302,7 @@
   // Savings goals: what's been put in (entries of kind "goal"), what's left, and what to save each month.
   function goalProgress(goal, entries, rate, today) {
     const saved = live(entries).filter((e) => e.kind === "goal" && e.goalId === goal.id)
-      .reduce((s, e) => s + convert(e.amount, e.currency, goal.currency, e.rate || rate), 0);
+      .reduce((s, e) => s + convert(e.amount, e.currency, goal.currency, entryFx(e, rate)), 0);
     const left = Math.max(0, goal.target - saved);
     let monthsLeft = null;
     if (goal.by) {
@@ -316,7 +329,7 @@
     return out;
   }
 
-  const api = { localDate, addDays, monthOf, addMonths, daysInMonth, convert, entryValue,
+  const api = { CURRENCIES, table, entryFx, localDate, addDays, monthOf, addMonths, daysInMonth, convert, entryValue,
     budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory, weekMonday, DEFAULT_EXCLUDE, goalProgress };
   if (typeof module !== "undefined") module.exports = api;
   else root.Money = api;

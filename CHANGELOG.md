@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 — 2026-12-07
+- **Three currencies, one main.** Log in VND, SGD or USD. Everything adds up in the main currency, which you pick in Settings → Currency (VND, SGD or USD).
+  - **Rates you type in**, one per other currency, always read as "1 stronger = … weaker": `1 S$ = … ₫`, `1 US$ = … S$`. Decimals work (1.35 or 1,35).
+  - A USD entry can't be added until its rate is typed; the preview says so.
+  - Each new entry keeps the rates of its day, so changing a rate later doesn't move old months. **Edit entry has a rate box** for that one entry.
+  - Older entries keep their saved ₫/S$ rate.
+- **The currency button next to the entry box** now picks the currency of the entry you're typing (main → others → main). It no longer changes the main currency. Typing works too: `45k pho` (k/tr always mean ₫), `4.50 sgd`, `$5` (S$), `5 usd` / `us$5`.
+- **Wallets, goals, debts and repeating entries are in the main currency.** Their sheets have no currency choice any more; amounts saved in another currency show converted, and are stored in the main currency the next time you edit them.
+- **Swipe the Undo popup:** left closes it, right undoes.
+- **"Recent changes" at the end of Money:** the last 30 changes that offered Undo (entries added or deleted, habits ticked or deleted, moods), each with its own Undo. Kept after closing the app. A record you changed since says "Changed since" and is left alone.
+- Fixed: Undo after swiping a habit done now puts back what the day had before (e.g. a skip), instead of clearing it.
+- PC importer: keeps each entry's rate table (`fx` column).
+
 ## 0.5.4 — 2026-12-07
 - **A new day starts clean even if the app stays open past midnight.** Habit ticks and mood faces clear within a minute (before, it only refreshed when you came back to the app).
 - Fixed: coming back to the app always jumped Money back to this month, because the app didn't remember which day it started on.

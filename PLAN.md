@@ -41,7 +41,7 @@ Logging on the phone is routine. Getting the data onto the PC is where the platf
 **The detailed design is in [DESIGN.md](DESIGN.md)** (agreed 2026-12-06): the Money tab with its summary panel, categories and budgets; the Habits tab; and the Mood tab. It's based on research into popular apps.
 Still true from earlier rounds:
 - **Quick entry:** `45k pho`, `1tr2`, `1.5tr`, `4.50` (S$). k/tr/m always mean VND. The category guess learns from your keywords.
-- **Currencies:** VND + SGD. You pick the default currency on first open; the rate is set manually and stored on each entry.
+- **Currencies:** VND, SGD and USD (USD since 0.6.0). Everything adds up in the main currency (SGD for you, changeable in Settings); you type each other currency's rate to it, and each entry keeps the rates of its day.
 - **Budgets:** monthly budgets per category plus an overall one, amber at 80 % and red at 100 %, in M1.
 
 ### Data safety (phone)
@@ -107,7 +107,7 @@ Backups get a schema number. Each tab that adds a new kind of data (habits in M2
 
 1. **Phone:** iPhone.
 2. **Hosting:** GitHub Pages, using your existing account.
-3. **Currency:** VND and SGD. **You choose the default (VND or SGD)** the first time the app opens, and can change it in Settings or with the chip next to the entry box. You set the exchange rate yourself.
+3. **Currency:** VND, SGD and USD. **You choose the main currency** the first time the app opens, and can change it in Settings. The chip next to the entry box only picks the currency of the entry you're typing. You type the rates yourself.
 4. **Categories:** the 12 in DESIGN.md §2.2, English names, each marked Need or Want.
 5. **Budgets:** monthly per-category budgets with rollover and the 50/30/20 bars, in M1.
 6. **Today tab:** yes. **Habits:** new habits default to daily; streak only (no strength %); the first habit is Jogging on Sat + Sun afternoons. **Mood:** the 5 faces only, optional tags, no note. **Photos:** later.

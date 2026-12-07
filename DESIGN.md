@@ -19,7 +19,7 @@ A bottom tab bar, which is the standard iPhone pattern and reachable with your t
 
 - **The app opens on 🏠 Today.**
 - **⚙️ Settings** covers:
-  - default currency and the exchange rate;
+  - main currency (VND, SGD or USD) and a typed rate from each other currency to it (0.6.0);
   - categories and budgets;
   - habits (add, edit, archive);
   - mood tags;

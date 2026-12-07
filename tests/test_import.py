@@ -74,6 +74,13 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT kind, wallet_id, to_wallet_id, to_amount FROM entries").fetchone(), ("transfer", "bank", "sgd", 245))
         self.assertEqual(ib.merge(self.con, [{"id": "cash", "updated_at": "x", "name": "Cash", "currency": "VND", "opening": 0}], "wallets"), (1, 0, 0))
 
+    def test_060_rate_table_on_entries_and_settings(self):
+        e = dict(entry("u", "x", amount=5), currency="USD", fx={"SGD": 1, "VND": 19500, "USD": 0.74})
+        self.assertEqual(ib.merge(self.con, [e]), (1, 0, 0))
+        self.assertEqual(json.loads(self.con.execute("SELECT fx FROM entries").fetchone()[0])["USD"], 0.74)
+        st = {"id": "settings", "updated_at": "x", "currency": "SGD", "fx": {"SGD": 1, "VND": 19500}}
+        self.assertEqual(ib.merge(self.con, [st], "settings"), (1, 0, 0))
+
     def test_locked_backup_needs_a_password(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "locked.json"

@@ -139,3 +139,13 @@ test("phones drop the old Vietnamese starter words but keep words the user added
   assert.ok(!fam.keywords.includes("con") && !fam.keywords.includes("bố mẹ"));
   assert.ok(fam.keywords.includes("chú Tư") && fam.keywords.includes("mom"));
 });
+
+test("USD markers; a bare $ stays SGD; k and tr stay VND", () => {
+  for (const t of ["5usd coffee", "us$5 coffee", "5 usd coffee", "5us$ coffee"]) {
+    const r = parseEntry(t, "SGD");
+    assert.deepStrictEqual([r.amount, r.currency, r.note], [5, "USD", "coffee"], t);
+  }
+  assert.strictEqual(parseEntry("$5 kopi", "USD").currency, "SGD");
+  assert.strictEqual(parseEntry("45k pho", "SGD").currency, "VND");
+  assert.deepStrictEqual([parseEntry("12.5 lunch", "USD").amount, parseEntry("12.5 lunch", "USD").currency], [12.5, "USD"]);
+});

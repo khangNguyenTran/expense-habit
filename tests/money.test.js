@@ -231,3 +231,24 @@ test("weeks start on Monday", () => {
   assert.strictEqual(M.weekMonday("2026-12-06"), "2026-11-30");  // Sunday
   assert.strictEqual(M.weekMonday("2026-12-07"), "2026-12-07");  // Monday
 });
+
+test("0.6.0 rate tables: three currencies, old entries, a later change of main currency", () => {
+  const fx = { SGD: 1, VND: 19500, USD: 0.75 };
+  assert.strictEqual(M.convert(3, "USD", "SGD", fx), 4);
+  assert.strictEqual(M.convert(39000, "VND", "SGD", fx), 2);
+  assert.strictEqual(Math.round(M.convert(4, "SGD", "VND", fx)), 78000);
+  // an old entry only kept VND per SGD: that pair comes from it, USD from today's table
+  const old = { amount: 40000, currency: "VND", rate: 20000 };
+  assert.strictEqual(M.entryValue(old, "SGD", fx), 2);
+  assert.strictEqual(M.entryValue(old, "USD", fx), 1.5);
+  // a new entry keeps its own table, whatever the main currency is later
+  const e = { amount: 10, currency: "USD", fx: { SGD: 1, VND: 19500, USD: 0.8 } };
+  assert.strictEqual(M.entryValue(e, "SGD", fx), 12.5);
+  assert.strictEqual(M.entryValue(e, "VND", { SGD: 1, VND: 25000, USD: 1 }), 243750);
+  // no rate typed yet for a currency: left as it is rather than NaN
+  assert.strictEqual(M.convert(5, "USD", "SGD", { SGD: 1, VND: 19500 }), 5);
+  // repeats write the table, not the old number
+  const [due] = M.dueRepeats([{ id: "r", active: true, startMonth: "2026-12", day: 1, amount: 5, currency: "USD", note: "x", categoryId: "subs", kind: "expense" }],
+    new Set(), "2026-12-02", fx);
+  assert.deepStrictEqual(due.fx, fx);
+});
