@@ -49,6 +49,15 @@
     if (l?.status === "skip") return { s: "skip" };
     if (h.type === "quit") return l?.status === "slip" ? { s: "slip" } : { s: "done" };
     if (h.type === "money") return spend(h.categoryId, date) > (h.max || 0) ? { s: "slip" } : { s: "done" };
+    // Number habits: a value per day. With a goal ("at least 7" / "at most 70") it's done when the goal is met;
+    // a value that misses the goal shows as half done. No goal: any value counts as done.
+    if (h.type === "number") {
+      const v = l?.value;
+      if (v === undefined || v === null || v === "") return { s: date === today ? "pending" : "missed" };
+      if (!h.goal) return { s: "done" };
+      const ok = h.dir === "max" ? v <= h.goal : v >= h.goal;
+      return ok ? { s: "done" } : { s: "partial", f: 0.5 };
+    }
     if (!isDue(h, date)) return { s: "off" };
     if (h.type === "count") {
       const c = l?.count || 0, t = h.target || 1;

@@ -14,14 +14,14 @@ from pathlib import Path
 
 APP = "khangjournal"
 OLD_APPS = ("expense-habit",)  # backups made before the rename
-SCHEMA = 4
+SCHEMA = 5
 DB_PATH = Path(__file__).resolve().parent.parent / "tracker.db"
 BACKUP_DIR = Path.home() / "iCloudDrive" / "KhangJournal" / "Data"
 
 # Columns kept per store; every record also goes into `data` as JSON, so nothing is lost.
 TABLES = {
     "entries": ("created_at", "date", "amount", "currency", "rate", "note", "category_id", "kind", "repeat_id",
-                "wallet_id", "to_wallet_id", "to_amount", "to_currency"),
+                "wallet_id", "to_wallet_id", "to_amount", "to_currency", "goal_id"),
     "categories": ("name", "emoji", "grp", "hidden"),
     "budgets": ("category_id", "month_from", "amount", "currency"),
     "repeats": ("note", "amount", "currency", "category_id", "kind", "day", "active"),
@@ -30,10 +30,12 @@ TABLES = {
     "habitlogs": ("habit_id", "date", "status", "count"),
     "moods": ("date", "time", "level"),
     "wallets": ("name", "emoji", "currency", "opening", "archived"),
+    "goals": ("name", "emoji", "target", "currency", "by_month"),
+    "debts": ("person", "amount", "currency", "direction", "note", "date", "settled"),
 }
 # Phone field name -> column name, where they differ.
 RENAME = {"categoryId": "category_id", "repeatId": "repeat_id", "group": "grp", "from": "month_from", "habitId": "habit_id",
-          "walletId": "wallet_id", "toWalletId": "to_wallet_id", "toAmount": "to_amount", "toCurrency": "to_currency"}
+          "walletId": "wallet_id", "goalId": "goal_id", "by": "by_month", "toWalletId": "to_wallet_id", "toAmount": "to_amount", "toCurrency": "to_currency"}
 
 
 def connect(path=DB_PATH):
@@ -47,9 +49,32 @@ def connect(path=DB_PATH):
     return con
 
 
-def load_backup(path):
+def unlock(data, password):
+    """Opens a password-protected backup (AES-256-GCM, key from PBKDF2-SHA256), like docs/vault.js."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        from cryptography.hazmat.primitives import hashes
+    except ImportError:
+        raise ValueError("This backup has a password. Run: pip install cryptography")
+    import base64
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=base64.b64decode(data["kdf"]["salt"]),
+                     iterations=data["kdf"]["iter"])
+    key = kdf.derive(password.encode("utf-8"))
+    try:
+        plain = AESGCM(key).decrypt(base64.b64decode(data["iv"]), base64.b64decode(data["data"]), None)
+    except Exception:
+        raise ValueError("Wrong password, or the file is damaged")
+    return json.loads(plain.decode("utf-8"))
+
+
+def load_backup(path, password=None):
     """Returns {store: [records]}. Schema 1 backups only had entries."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("encrypted") == 1:
+        if not password:
+            raise ValueError("This backup has a password. Set KJ_PASSWORD or pass --password")
+        data = unlock(data, password)
     if not isinstance(data, dict) or (data.get("app") != APP and data.get("app") not in OLD_APPS):
         raise ValueError("Not a KhangJournal backup")
     schema = data.get("schema", 1)
@@ -93,6 +118,12 @@ def find_backups(folder=BACKUP_DIR):
 
 
 def main(argv):
+    import os
+    password = os.environ.get("KJ_PASSWORD")
+    if "--password" in argv:
+        i = argv.index("--password")
+        password = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
     paths = [Path(a) for a in argv] or find_backups()
     if not paths:
         print(f"No backups found in {BACKUP_DIR}")
@@ -100,7 +131,7 @@ def main(argv):
     con = connect()
     for path in paths:
         try:
-            stores = load_backup(path)
+            stores = load_backup(path, password)
         except (ValueError, OSError, KeyError, json.JSONDecodeError) as err:
             print(f"{path.name}: skipped ({err})")
             continue

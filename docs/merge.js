@@ -4,8 +4,8 @@
 (function (root) {
   const APP = "khangjournal";
   const OLD_APPS = ["expense-habit"]; // backups made before the rename still restore
-  const SCHEMA = 4; // 2 = M1 money stores, 3 = + habits, habit logs, moods, 4 = + wallets
-  const STORES = ["entries", "categories", "budgets", "repeats", "settings", "habits", "habitlogs", "moods", "wallets"];
+  const SCHEMA = 5; // 2 = M1 money stores, 3 = + habits, habit logs, moods, 4 = + wallets, 5 = + goals, debts
+  const STORES = ["entries", "categories", "budgets", "repeats", "settings", "habits", "habitlogs", "moods", "wallets", "goals", "debts"];
 
   function makeBackup(stores, deviceId, now) {
     return { app: APP, schema: SCHEMA, device_id: deviceId, exported_at: now, stores };

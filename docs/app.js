@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.4.4";
+const VERSION = "0.5.0";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -10,7 +10,8 @@ const uuid = () => crypto.randomUUID();
 
 const S = {
   entries: new Map(), categories: new Map(), budgets: new Map(), repeats: new Map(), settings: null,
-  habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(),
+  habits: new Map(), habitlogs: new Map(), moods: new Map(), wallets: new Map(), goals: new Map(), debts: new Map(),
+  backupPw: null, reviewSeen: null, showPaid: false,
   hist: null, lock: null, lockedAt: null, hiddenAt: null,
   tab: "today", view: { name: "main" }, month: Money.monthOf(Money.localDate()),
   habitView: { name: "main" }, cal: { habits: "grid", mood: "grid", money: "grid" },
@@ -171,10 +172,12 @@ function render() {
 // Quick entry: one box for "45k pho", a currency chip and Add.
 function quickEntry() {
   return `<form class="qe" data-form="qe">
+    ${usualChips()}
     <div class="qe-row">
       <input id="qe-text" name="text" placeholder="45k pho · +25tr salary" autocomplete="off"
         autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
       <button type="button" class="curchip" data-action="toggle-cur">${sym()}</button>
+      <button type="button" class="micbtn" data-action="voice" aria-label="Say it">🎤</button>
       <button class="btn" type="submit">Add</button>
     </div>
     <div class="qe-preview" id="qe-preview"></div>
@@ -294,7 +297,7 @@ async function applyRepeats() {
 // ---------- navigation ----------
 // Inner screens (budgets, a category, a habit…) remember where you came from, so Back returns there.
 function go(next) {
-  S.back.push({ tab: S.tab, view: S.view, habitView: S.habitView, y: scrollY });
+  S.back.push({ tab: S.tab, view: S.view, habitView: S.habitView, month: S.month, y: scrollY });
   S.tab = next.tab;
   S.view = next.view || { name: "main" };
   S.habitView = next.habitView || { name: "main" };
@@ -303,7 +306,7 @@ function go(next) {
 }
 function goBack() {
   const prev = S.back.pop();
-  if (prev) Object.assign(S, { tab: prev.tab, view: prev.view, habitView: prev.habitView });
+  if (prev) Object.assign(S, { tab: prev.tab, view: prev.view, habitView: prev.habitView, month: prev.month ?? S.month });
   else { S.view = { name: "main" }; S.habitView = { name: "main" }; }
   render();
   scrollTo(0, prev?.y || 0);
@@ -326,6 +329,12 @@ const swipeRow = (kind, id, action, inner) =>
   `<button class="swipe-del" data-action="swipe-delete" data-kind="${kind}" data-id="${esc(id)}" tabindex="-1">Delete</button></li>`;
 
 function entryRow(e) {
+  if (e.kind === "goal") {
+    const g = S.goals.get(e.goalId) || { emoji: "🎯", name: "Goal" };
+    return swipeRow("entries", e.id, "goal-edit-from-entry", `<span class="em">${esc(g.emoji)}</span>
+      <div class="mid"><div>${e.amount >= 0 ? "Saved for" : "Taken from"} ${esc(g.name)}</div><div class="small muted">Savings goal</div></div>
+      <span class="amt">${e.amount >= 0 ? "" : "−"}${fmt(Math.abs(e.amount), e.currency)}</span>`);
+  }
   if (e.kind === "transfer") {
     const a = wallet(e.walletId), b = wallet(e.toWalletId);
     return swipeRow("entries", e.id, "edit-entry", `<span class="em">⇄</span>
@@ -387,7 +396,7 @@ function renderToday() {
   const done = due.filter((h) => Habits.dayState(h, S.habitlogs, t, t).s === "done").length;
   const next = liveHabits().filter((h) => !due.includes(h)).map((h) => [h, Habits.nextDue(h, t)])
     .filter(([, d]) => d).sort((a, b) => a[1].localeCompare(b[1]))[0];
-  return `${backupBanner()}<h1>Today <span class="muted small">${dayLabel(t, true)}</span></h1>
+  return `${backupBanner()}${reviewBanner()}<h1>Today <span class="muted small">${dayLabel(t, true)}</span></h1>
     <section class="card"><h2 class="tap" data-action="tab" data-tab="money">💰 Money ›</h2>
       ${limitRows(c.limits(t), c.spentOn(t))}${money}</section>
     ${quickEntry()}
@@ -404,6 +413,7 @@ function renderMoney() {
   if (S.view.name === "budgets") return renderBudgets();
   if (S.view.name === "category") return renderCategory(S.view.id);
   if (S.view.name === "group") return renderGroup(S.view.group);
+  if (S.view.name === "review") return renderReview();
   const t = today(), m = S.month, c = calc(), s = c.summary(m, t), isNow = m === Money.monthOf(t);
   const inMonth = liveEntries().filter((e) => Money.monthOf(e.date) === m);
   const todays = inMonth.filter((e) => e.date === t);
@@ -411,9 +421,13 @@ function renderMoney() {
   return `<div class="monthbar"><button data-action="month" data-d="-1" aria-label="Previous month">‹</button>
       <strong>${monthLabel(m)}</strong><button data-action="month" data-d="1" aria-label="Next month">›</button></div>
     ${summaryCard(s)}
+    <button class="link small review-link" data-action="view" data-view="review">📅 ${monthLabel(m).split(" ")[0]} in review ›</button>
+    ${isNow ? subsCard() : ""}
     ${isNow ? quickEntry() + entryDays(todays) : ""}
     ${breakdownCards(m, c, isNow)}
     ${walletsCard()}
+    ${goalsCard()}
+    ${debtsCard()}
     ${entryDays(isNow ? earlier : inMonth, inMonth.length ? "" : isNow ? "No entries yet this month. Try typing <b>45k pho</b> above." : "No entries this month.")}
     ${spendingGrid()}`;
 }
@@ -591,7 +605,7 @@ const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TIMES = { morning: "Morning", afternoon: "Afternoon", evening: "Evening", anytime: "Anytime" };
 function schedule(h) {
   const when = { daily: "Every day", days: (h.days || []).sort().map((d) => WD[d - 1]).join(" · "),
-    weekly: `${h.perWeek}× a week`, count: `${h.target} a day`, quit: "Quit",
+    weekly: `${h.perWeek}× a week`, count: `${h.target} a day`, quit: "Quit", number: numberSchedule(h),
     money: h.max ? `${cat(h.categoryId).name} under ${short(h.max)} a day` : `No ${cat(h.categoryId).name} spending` }[h.type];
   return when + (h.timeOfDay && h.timeOfDay !== "anytime" ? " · " + TIMES[h.timeOfDay].toLowerCase() : "");
 }
@@ -619,6 +633,7 @@ function habitRow(h, d = today()) {
       .reduce((a, e) => a + Money.entryValue(e, cur(), S.settings.rate), 0);
     info = `${cat(h.categoryId).name} ${d === t ? "today" : ""}: ${short(spentToday)}${h.max ? " of " + short(h.max) : ""} · ticks itself`;
   }
+  if (h.type === "number") info = l?.value != null ? `${l.value}${h.unit ? " " + esc(h.unit) : ""}${h.goal ? ` · goal ${numberSchedule(h)}` : ""}` : `Tap to log · ${numberSchedule(h)}`;
   if (st.s === "skip") info = "Skipped today";
   const sk = Habits.streak(h, S.habitlogs, t);
   return `<li class="hswipe" data-id="${h.id}" data-date="${d}"><div class="hsw-bg"><span class="hs-skip">⏭️ Skip</span><span class="hs-done">Done ✅</span></div>
@@ -634,6 +649,7 @@ async function setLog(h, date, status, count = 0) {
 }
 async function habitTap(h, date) {
   if (h.type === "money") { toast(`${h.name} ticks itself from your ${cat(h.categoryId).name} spending`); return; }
+  if (h.type === "number") { openValueSheet(h, date); return; }
   const l = Habits.logOf(S.habitlogs, h, date);
   if (h.type === "count") {
     const c = (l?.count || 0) + 1;
@@ -652,6 +668,7 @@ async function habitTap(h, date) {
 // Swipe left: mark done (count habits jump to their target, quit habits back to clean).
 async function habitDone(h, date) {
   if (h.type === "money") { toast(`${h.name} ticks itself from your ${cat(h.categoryId).name} spending`); return; }
+  if (h.type === "number") { openValueSheet(h, date); return; }
   const st = Habits.dayState(h, S.habitlogs, date, today()).s;
   if (st === "done") { toast(`${h.name} is already done`); return; }
   if (h.type === "count") await setLog(h, date, "done", h.target);
@@ -727,6 +744,7 @@ function renderHabitDetail(id) {
       <div><b>${pct(Habits.completion(h, logs, t.slice(0, 8) + "01", t))}</b><span>this month</span></div>
       <div><b>${pct(Habits.completion(h, logs, t.slice(0, 5) + "01-01", t))}</b><span>this year</span></div></section>
     ${Habits.isDue(h, t) && !h.archived ? `<ul class="list">${habitRow(h)}</ul>` : ""}
+    ${h.type === "number" ? lineChart(h) : ""}
     ${h.type !== "money" ? habitSpendLine(h) : ""}
     ${calSwitch("habits")}
     <section class="card">${S.cal.habits === "grid" ? grid(cell, "habits")
@@ -749,7 +767,13 @@ function openHabitSheet(id) {
     <label class="field"><span>Repeat</span><select name="type">
       ${opt("daily", "Every day", h.type)}${opt("days", "Specific days", h.type)}${opt("weekly", "Some times a week", h.type)}
       ${opt("count", "A number each day (e.g. 8 glasses)", h.type)}${opt("quit", "Quit something (counts clean days)", h.type)}
-      ${opt("money", "Spending limit (ticks itself from Money)", h.type)}</select></label>
+      ${opt("money", "Spending limit (ticks itself from Money)", h.type)}
+      ${opt("number", "A number to log (sleep hours, weight…)", h.type)}</select></label>
+    <div data-show="number"><div style="display:flex;gap:8px">
+      <label class="field" style="width:90px"><span>Unit</span><input name="unit" value="${esc(h.unit || "")}" placeholder="h, kg"></label>
+      <label class="field" style="flex:1"><span>Goal (optional)</span><input name="goal" inputmode="decimal" value="${h.goal ?? ""}" placeholder="e.g. 7"></label></div>
+      <label class="field"><span>Goal means</span><select name="dir"><option value="min" ${h.dir !== "max" ? "selected" : ""}>At least (sleep, steps)</option>
+        <option value="max" ${h.dir === "max" ? "selected" : ""}>At most (weight, screen time)</option></select></label></div>
     <div data-show="money"><label class="field"><span>Category</span><select name="categoryId">${cats((c) => c.group !== "income" && !c.hidden)
       .map((c) => `<option value="${c.id}" ${c.id === (h.categoryId || "food") ? "selected" : ""}>${esc(c.emoji + " " + c.name)}</option>`).join("")}</select></label>
       <label class="field"><span>Done on days you spend at most (0 = nothing at all)</span><input name="max" value="${h.max ? plainAmount(h.max, cur()) : "0"}" autocapitalize="off"></label></div>
@@ -770,8 +794,12 @@ function openHabitSheet(id) {
     if (type === "weekly" && !(perWeek >= 1 && perWeek <= 7)) throw new Error("Times per week: 1 to 7");
     if (type === "count" && !(target >= 1)) throw new Error("Enter a target");
     const max = type === "money" ? readAmount(fd.get("max") || "0", cur()) : 0;
+    const goalRaw = String(fd.get("goal") || "").trim().replace(",", ".");
+    if (type === "number" && goalRaw && !isFinite(Number(goalRaw))) throw new Error("The goal must be a number");
     await save("habits", [{ ...h, id: h.id || uuid(), emoji: String(fd.get("emoji")).trim() || "✅", name, type, days,
       categoryId: type === "money" ? fd.get("categoryId") : h.categoryId, max,
+      unit: type === "number" ? String(fd.get("unit")).trim() : h.unit, goal: type === "number" && goalRaw ? Number(goalRaw) : null,
+      dir: type === "number" ? fd.get("dir") : h.dir,
       perWeek: perWeek || 3, target: target || 1, timeOfDay: fd.get("timeOfDay"), start: fd.get("start") || today(),
       archived: fd.get("archived") === "on", order: h.order ?? liveHabits(true).length }]);
   });
@@ -796,6 +824,7 @@ function openDaySheet(date, scope = "all") {
         <button type="button" class="chip" data-action="day-count" data-id="${h.id}" data-date="${date}" data-d="1">＋</button>`;
     } else if (h.type === "quit") ctl = b("slip", st === "slip" ? "❌ Slipped" : "Slipped?") + b("skip", "Skip");
     else if (h.type === "money") ctl = `<span class="small">${st === "slip" ? "❌ over" : st === "skip" ? "" : "✅ under"}</span>` + b("skip", "Skip");
+    else if (h.type === "number") ctl = `<button type="button" class="chip" data-action="habit-value" data-id="${h.id}" data-date="${date}">${l?.value != null ? `${l.value}${h.unit ? " " + esc(h.unit) : ""} ✎` : "Log ✎"}</button>` + b("skip", "Skip");
     else ctl = b("done", "✅ Done") + b("skip", "⏭️ Skip");
     return `<li><span class="em">${esc(h.emoji)}</span><div class="mid">${esc(h.name)}</div><div class="dayctl">${ctl}</div></li>`;
   }).join("");
@@ -964,6 +993,9 @@ function renderSettings() {
     <p class="small muted" style="margin:-6px 4px 12px">${liveWallets().length > 1
       ? "Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>."
       : "One wallet for everything. Add another only if you want to keep money apart (e.g. SGD)."}</p>
+    <h2>Voice</h2><section class="card"><div class="seg">${[["vi-VN", "Tiếng Việt"], ["en-US", "English"]].map(([v, l]) =>
+      `<button data-action="set-voice" data-v="${v}" class="${(S.settings.voiceLang || "vi-VN") === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p class="small muted">The language the 🎤 button listens for. Say e.g. "45 nghìn phở", "1 triệu 2 tiền nhà" or "5 đô kopi".</p></section>
     <h2>Privacy</h2><ul class="list"><li class="tap" data-action="lock-settings"><span class="em">🔒</span>
       <div class="mid"><div>App lock</div><div class="small muted">${S.lock ? "On: passcode" + (S.lock.credId ? " + Face ID" : "") : "Off"}</div></div><span class="chev">›</span></li></ul>
     <h2>Habits</h2><ul class="list">${liveHabits(true).map((h) => `<li class="tap" data-action="edit-habit" data-id="${h.id}">
@@ -979,6 +1011,7 @@ function renderSettings() {
         Restore only adds what's missing; it never erases anything.</p>
       <div style="display:flex;gap:8px"><button class="btn" data-action="backup" style="flex:1">Backup…</button>
         <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div>
+      <div class="row tap" data-action="backup-pw" style="margin-top:12px"><span>🔐 Password</span><span class="muted">${S.backupPw ? "On ›" : "Off ›"}</span></div>
       <button class="link small" data-action="backup-help" style="margin-top:12px;display:block">Save to the same folder every time (one tap)…</button>
       <button class="link small" data-action="export-csv" style="margin-top:10px">Export CSV for Excel or Sheets…</button></section>
     <h2>About</h2><section class="card small">
@@ -1158,7 +1191,8 @@ async function backup() {
   const stores = {};
   for (const s of DB.STORES) stores[s] = s === "settings" ? [S.settings] : [...S[s].values()];
   const now = nowIso();
-  const data = Merge.makeBackup(stores, S.deviceId, now);
+  const plain = Merge.makeBackup(stores, S.deviceId, now);
+  const data = S.backupPw ? await Vault.lock(plain, S.backupPw) : plain;
   const name = BACKUP_NAME;
   const file = new File([JSON.stringify(data)], name, { type: "application/json" });
   try {
@@ -1182,7 +1216,17 @@ async function backup() {
 }
 
 async function restore(file) {
-  const stores = Merge.checkBackup(JSON.parse(await file.text()));
+  const text = await file.text();
+  let data = JSON.parse(text);
+  if (Vault.isLocked(data)) {
+    // try this phone's backup password first, then ask
+    try { data = S.backupPw ? await Vault.unlock(data, S.backupPw) : null; } catch { data = null; }
+    if (!data) { askBackupPassword(text); return; }
+  }
+  await restoreData(data);
+}
+async function restoreData(data) {
+  const stores = Merge.checkBackup(data);
   let n = 0;
   for (const [s, list] of Object.entries(stores)) {
     const existing = s === "settings" ? new Map(S.settings?.updated_at ? [["settings", S.settings]] : []) : S[s];
@@ -1367,7 +1411,11 @@ async function exportCsv() {
   for (const d of [...dates].sort()) {
     const tags = new Set(moods.filter((m) => m.date === d).flatMap((m) => m.tags || []));
     days.push([d, avgs.has(d) ? Math.round(avgs.get(d) * 10) / 10 : "", tagLabels([...tags]),
-      ...hs.map((h) => { const s = Habits.dayState(h, S.habitlogs, d, t).s; return s === "off" || s === "future" ? "" : s; })]);
+      ...hs.map((h) => {
+        if (h.type === "number") return Habits.logOf(S.habitlogs, h, d)?.value ?? "";
+        const s = Habits.dayState(h, S.habitlogs, d, t).s;
+        return s === "off" || s === "future" ? "" : s;
+      })]);
   }
   try {
     await shareFiles([new File([toCsv(money)], `KhangJournal-money-${t}.csv`, { type: "text/csv" }),
@@ -1623,6 +1671,333 @@ function openLimitsSheet() {
   sync();
 }
 
+// ---------- one-tap "usual" entries ----------
+// Your most repeated entries (see smart.js) as buttons above the entry box.
+function usualChips() {
+  const u = Smart.usualEntries([...S.entries.values()], today());
+  if (!u.length) return "";
+  return `<div class="chips usual">${u.map((x, i) =>
+    `<button type="button" class="chip" data-action="usual-add" data-i="${i}">⚡ ${esc(x.note)} ${short(x.amount, x.currency)}</button>`).join("")}</div>`;
+}
+async function usualAdd(i) {
+  const x = Smart.usualEntries([...S.entries.values()], today())[i];
+  if (!x) return;
+  const [e] = await save("entries", [{ id: uuid(), created_at: nowIso(), date: today(), amount: x.amount, currency: x.currency,
+    rate: S.settings.rate, note: x.note, categoryId: x.categoryId, kind: x.kind, walletId: defaultWallet() }]);
+  render();
+  afterSave(e);
+}
+
+// ---------- voice ----------
+// The phone's own speech recognition fills the entry box; the parser understands "45 nghìn phở", "1 triệu 2", "5 đô".
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let listening = null;
+function voiceStart() {
+  if (listening) { listening.stop(); return; }
+  if (!Speech) {
+    toast("Voice isn't available here. Tap the 🎤 on the keyboard and say e.g. “45 nghìn phở”.");
+    $("#qe-text")?.focus();
+    return;
+  }
+  const rec = new Speech();
+  rec.lang = S.settings.voiceLang || "vi-VN";
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  const btn = $("[data-action=voice]");
+  btn?.classList.add("listening");
+  rec.onresult = (ev) => {
+    const i = $("#qe-text");
+    if (!i) return;
+    i.value = [...ev.results].map((r) => r[0].transcript).join(" ").trim();
+    updatePreview();
+  };
+  rec.onerror = (ev) => toast(ev.error === "not-allowed" || ev.error === "service-not-allowed"
+    ? "Allow the microphone for this app (iPhone Settings → Safari → Microphone)" : "Didn't catch that. Tap 🎤 and try again.");
+  rec.onend = () => { btn?.classList.remove("listening"); listening = null; };
+  listening = rec;
+  rec.start();
+}
+
+// ---------- password-protected backup ----------
+// The password stays on this phone only (like the app lock); it is never put in the backup.
+function openBackupPwSheet() {
+  if (!S.backupPw) {
+    sheet(`<h3>Lock backups with a password</h3>
+      <p class="small">Backups are encrypted (AES-256) before they leave the phone, so the file in iCloud can't be read without this password.</p>
+      <label class="field"><span>Password (8 or more characters)</span><input name="a" type="password" autocomplete="new-password"></label>
+      <label class="field"><span>Same password again</span><input name="b" type="password" autocomplete="new-password"></label>
+      <p class="small" style="color:var(--bad)"><b>Don't lose it.</b> Without the password nobody, not even this app, can open your backups.
+        Write it down or keep it in your password manager.</p>
+      ${actions()}`,
+    async (fd) => {
+      const a = String(fd.get("a")), b = String(fd.get("b"));
+      if (a.length < 8) throw new Error("Use at least 8 characters");
+      if (a !== b) throw new Error("The two passwords are different");
+      S.backupPw = a;
+      await DB.setMeta("backup_pw", a);
+      toast("Backups are now locked with your password. Make a new backup.");
+    });
+    return;
+  }
+  sheet(`<h3>Backup password</h3><p class="small">On: new backups are encrypted with your password.
+      Restore asks for it (this phone fills it in for you).</p>
+    <div class="sheet-actions"><button type="button" class="btn danger" data-action="backup-pw-off">Turn off</button><span class="spacer"></span>
+      <button type="button" class="btn plain" data-action="close">Close</button></div>`, () => {});
+}
+function askBackupPassword(text) {
+  sheet(`<h3>Backup password</h3><p class="small">This backup is locked. Enter the password you chose when you made it.</p>
+    <label class="field"><span>Password</span><input name="pw" type="password" autocomplete="current-password"></label>${actions()}`,
+  async (fd) => {
+    const data = await Vault.unlock(JSON.parse(text), String(fd.get("pw")));
+    $("#sheet").close();
+    await restoreData(data);
+    return false;
+  });
+}
+
+// ---------- savings goals ----------
+const liveGoals = () => [...S.goals.values()].filter((g) => !g.deleted).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const goalOf = (g) => Money.goalProgress(g, [...S.entries.values()], S.settings.rate, today());
+function goalsCard() {
+  const gs = liveGoals();
+  return `<h2>🎯 Savings goals</h2><ul class="list">${gs.map((g) => {
+    const p = goalOf(g);
+    const plan = p.done ? "Reached 🎉" : p.perMonth ? `save ${short(p.perMonth, g.currency)} a month · ${p.monthsLeft} month${p.monthsLeft === 1 ? "" : "s"} left`
+      : g.by ? "deadline passed" : `${short(p.left, g.currency)} to go`;
+    return `<li class="tap" data-action="goal-edit" data-id="${g.id}">${ring(p.pct, 48, 6)}
+      <div class="mid"><div>${esc(g.emoji)} ${esc(g.name)}</div><div class="small muted">${short(p.saved, g.currency)} of ${short(g.target, g.currency)} · ${plan}</div></div>
+      <span class="chev">›</span></li>`;
+  }).join("")}
+    <li class="tap" data-action="goal-edit" data-id=""><span class="em">＋</span><div class="mid link">New goal</div></li></ul>`;
+}
+function openGoalSheet(id) {
+  const g = id ? S.goals.get(id) : { id: "", emoji: "🎯", name: "", target: "", currency: cur(), by: "" };
+  const p = id ? goalOf(g) : null;
+  const moves = id ? liveEntries().filter((e) => e.kind === "goal" && e.goalId === id).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  sheet(`<h3>${id ? esc(g.emoji + " " + g.name) : "New savings goal"}</h3>
+    ${p ? `<div class="goalhead">${ring(p.pct, 72, 8)}<div><b>${fmt(p.saved, g.currency)}</b> of ${fmt(g.target, g.currency)}
+      <div class="small muted">${p.done ? "Reached 🎉" : p.perMonth ? `Save ${fmt(p.perMonth, g.currency)} a month to make it` : `${fmt(p.left, g.currency)} to go`}</div></div></div>
+      <div style="display:flex;gap:8px;margin:12px 0"><button type="button" class="btn" style="flex:1" data-action="goal-money" data-id="${id}" data-dir="1">＋ Add money</button>
+        <button type="button" class="btn plain" style="flex:1" data-action="goal-money" data-id="${id}" data-dir="-1">− Take out</button></div>` : ""}
+    <div style="display:flex;gap:8px">${emojiField(g.emoji)}
+      <label class="field" style="flex:1"><span>Name</span><input name="name" value="${esc(g.name)}" placeholder="e.g. Japan trip, Emergency fund"></label></div>
+    ${emojiPanel("category")}
+    <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Target</span>
+      <input name="target" value="${g.target ? plainAmount(g.target, g.currency) : ""}" placeholder="e.g. 30tr" autocapitalize="off"></label>
+      <label class="field" style="width:110px"><span>Currency</span><select name="currency">
+        <option value="VND" ${g.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${g.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+    <label class="field"><span>Reach it by (optional)</span><input type="month" name="by" value="${g.by || ""}"></label>
+    ${moves.length ? `<h2>History</h2><ul class="list">${moves.map(entryRow).join("")}</ul>` : ""}
+    <p class="small muted">Money you put in leaves your wallet balance but doesn't count as spending.</p>
+    ${actions(id ? `<button type="button" class="btn danger" data-action="goal-delete" data-id="${id}">Delete</button>` : "")}`,
+  async (fd) => {
+    const name = String(fd.get("name")).trim();
+    if (!name) throw new Error("Enter a name");
+    const currency = fd.get("currency");
+    const target = readAmount(fd.get("target"), currency);
+    if (!target) throw new Error("Enter a target");
+    await save("goals", [{ ...g, id: g.id || uuid(), emoji: String(fd.get("emoji")).trim() || "🎯", name, target, currency,
+      by: fd.get("by") || "", order: g.order ?? liveGoals().length }]);
+  });
+}
+function openGoalMoneySheet(id, dir) {
+  const g = S.goals.get(id);
+  sheet(`<h3>${dir > 0 ? "Add to" : "Take out of"} ${esc(g.emoji + " " + g.name)}</h3>
+    <label class="field"><span>Amount</span><input name="amount" placeholder="e.g. 2tr" autocapitalize="off"></label>
+    ${walletSelect("walletId", defaultWallet(), dir > 0 ? "From wallet" : "Back to wallet")}
+    <label class="field"><span>Date</span><input type="date" name="date" value="${today()}"></label>${actions()}`,
+  async (fd) => {
+    const amount = readAmount(fd.get("amount"), g.currency);
+    if (!amount) throw new Error("Enter an amount");
+    await save("entries", [{ id: uuid(), created_at: nowIso(), kind: "goal", goalId: id, amount: dir * amount, currency: g.currency,
+      rate: S.settings.rate, note: g.name, categoryId: null, walletId: fd.get("walletId") || defaultWallet(), date: fd.get("date") || today() }]);
+    const p = goalOf(g);
+    toast(p.done ? `🎉 ${g.name} reached!` : `${g.name}: ${short(p.saved, g.currency)} of ${short(g.target, g.currency)}`);
+  });
+}
+
+// ---------- who owes whom ----------
+// A simple list of who owes what. It doesn't touch your spending or wallets.
+const liveDebts = () => [...S.debts.values()].filter((d) => !d.deleted);
+function debtsCard() {
+  const open = liveDebts().filter((d) => !d.settled).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const paid = liveDebts().filter((d) => d.settled).length;
+  const sum = (dir) => open.filter((d) => d.dir === dir).reduce((a, d) => a + Money.convert(d.amount, d.currency, cur(), S.settings.rate), 0);
+  const they = sum("they"), me = sum("me");
+  return `<h2>🤝 Who owes whom</h2>
+    ${they || me ? `<div class="small owesum">${they ? `Owed to you <b class="amt in">${short(they)}</b>` : ""}${they && me ? " · " : ""}${me ? `You owe <b class="amt neg">${short(me)}</b>` : ""}</div>` : ""}
+    <ul class="list">${open.map((d) => `<li class="tap" data-action="debt-edit" data-id="${d.id}"><span class="em">${d.dir === "they" ? "🫴" : "🫳"}</span>
+      <div class="mid"><div>${d.dir === "they" ? `${esc(d.person)} owes you` : `You owe ${esc(d.person)}`}</div>
+      <div class="small muted">${esc(d.note || "")}${d.note ? " · " : ""}${d.date ? dayLabel(d.date) : ""}</div></div>
+      <span class="amt ${d.dir === "they" ? "in" : "neg"}">${fmt(d.amount, d.currency)}</span></li>`).join("")}
+      <li class="tap" data-action="debt-edit" data-id=""><span class="em">＋</span><div class="mid link">Add</div></li>
+      ${paid ? `<li class="tap small muted" data-action="debts-paid-toggle"><span class="em">✓</span><div class="mid">${paid} paid back ${S.showPaid ? "▴" : "▾"}</div></li>` : ""}
+      ${S.showPaid ? liveDebts().filter((d) => d.settled).map((d) => `<li class="tap muted" data-action="debt-edit" data-id="${d.id}"><span class="em">✓</span>
+        <div class="mid"><s>${d.dir === "they" ? `${esc(d.person)} owed you` : `You owed ${esc(d.person)}`}</s><div class="small">paid back ${d.settledOn ? dayLabel(d.settledOn) : ""}</div></div>
+        <span class="amt">${fmt(d.amount, d.currency)}</span></li>`).join("") : ""}</ul>`;
+}
+function openDebtSheet(id) {
+  const d = id ? S.debts.get(id) : { id: "", dir: "they", person: "", amount: "", currency: cur(), note: "", date: today(), settled: false };
+  sheet(`<h3>${id ? "Who owes whom" : "Add who owes whom"}</h3>
+    <div class="seg" style="margin:0 0 12px">
+      <label class="segopt"><input type="radio" name="dir" value="they" ${d.dir === "they" ? "checked" : ""} hidden><span>They owe me</span></label>
+      <label class="segopt"><input type="radio" name="dir" value="me" ${d.dir === "me" ? "checked" : ""} hidden><span>I owe them</span></label></div>
+    <label class="field"><span>Who</span><input name="person" value="${esc(d.person)}" placeholder="e.g. Minh"></label>
+    <div style="display:flex;gap:8px"><label class="field" style="flex:1"><span>Amount</span>
+      <input name="amount" value="${d.amount === "" ? "" : plainAmount(d.amount, d.currency)}" placeholder="e.g. 150k" autocapitalize="off"></label>
+      <label class="field" style="width:110px"><span>Currency</span><select name="currency">
+        <option value="VND" ${d.currency === "VND" ? "selected" : ""}>₫ VND</option><option value="SGD" ${d.currency === "SGD" ? "selected" : ""}>S$ SGD</option></select></label></div>
+    <label class="field"><span>For (optional)</span><input name="note" value="${esc(d.note || "")}" placeholder="e.g. dinner, Grab"></label>
+    <label class="field"><span>Date</span><input type="date" name="date" value="${d.date || today()}"></label>
+    ${id ? `<label class="check"><input type="checkbox" name="settled" ${d.settled ? "checked" : ""}> Paid back</label>` : ""}
+    ${actions(id ? `<button type="button" class="btn danger" data-action="debt-delete" data-id="${id}">Delete</button>` : "")}`,
+  async (fd) => {
+    const person = String(fd.get("person")).trim();
+    if (!person) throw new Error("Enter a name");
+    const currency = fd.get("currency");
+    const amount = readAmount(fd.get("amount"), currency);
+    if (!amount) throw new Error("Enter an amount");
+    const settled = fd.get("settled") === "on";
+    await save("debts", [{ ...d, id: d.id || uuid(), dir: fd.get("dir"), person, amount, currency, note: String(fd.get("note")).trim(),
+      date: fd.get("date") || today(), settled, settledOn: settled ? d.settledOn || today() : null }]);
+  });
+}
+
+// ---------- spot subscriptions ----------
+function subsCard() {
+  const s = Smart.suggestRepeats([...S.entries.values()], [...S.repeats.values()], today(), S.settings.subsDismissed || []).slice(0, 2);
+  return s.map((x) => `<section class="card subs"><div>🔁 <b>${esc(x.note)} ${short(x.amount, x.currency)}</b> shows up every month
+      (around the ${ordinal(x.day)}). A subscription?</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:1" data-action="sub-repeat" data-key="${esc(x.key)}">Make it repeat</button>
+      <button class="btn plain" style="flex:1" data-action="sub-dismiss" data-key="${esc(x.key)}">No</button></div></section>`).join("");
+}
+async function subRepeat(key) {
+  const x = Smart.suggestRepeats([...S.entries.values()], [...S.repeats.values()], today(), S.settings.subsDismissed || []).find((y) => y.key === key);
+  if (!x) return;
+  // If this month's payment is already logged, start next month; otherwise this month (it's added on its day).
+  const m = Money.monthOf(today());
+  const paid = liveEntries().some((e) => e.kind === "expense" && Money.monthOf(e.date) === m && Parse.fold(e.note || "") === x.key);
+  await save("repeats", [{ id: uuid(), note: x.note, amount: x.amount, currency: x.currency, categoryId: x.categoryId, kind: "expense",
+    day: x.day, active: true, startMonth: paid ? Money.addMonths(m, 1) : m }]);
+  await applyRepeats();
+  render();
+  toast(`${x.note} now repeats on the ${ordinal(x.day)} of every month`);
+}
+
+// ---------- number habits ----------
+function openValueSheet(h, date) {
+  const l = Habits.logOf(S.habitlogs, h, date);
+  sheet(`<h3>${esc(h.emoji + " " + h.name)} · ${dayLabel(date)}</h3>
+    <label class="field"><span>${h.unit ? esc(h.unit) : "Value"}${h.goal ? ` (goal: ${h.dir === "max" ? "at most" : "at least"} ${h.goal})` : ""}</span>
+      <input name="value" inputmode="decimal" value="${l?.value ?? ""}" placeholder="e.g. 7.5" autocomplete="off"></label>
+    ${actions(l?.value != null ? `<button type="button" class="btn danger" data-action="value-clear" data-id="${h.id}" data-date="${date}">Clear</button>` : "")}`,
+  async (fd) => {
+    const v = Number(String(fd.get("value")).replace(",", "."));
+    if (!isFinite(v) || String(fd.get("value")).trim() === "") throw new Error("Enter a number");
+    await save("habitlogs", [{ id: Habits.logKey(h.id, date), habitId: h.id, date, value: v, status: null, count: 0 }]);
+    const st = Habits.dayState(h, S.habitlogs, date, today()).s;
+    toast(`${h.name}: ${v}${h.unit ? " " + h.unit : ""}${st === "done" && h.goal ? " ✅" : ""}`);
+  });
+  setTimeout(() => $("#sheet [name=value]")?.focus(), 50);
+}
+const numberSchedule = (h) => (h.goal ? `${h.dir === "max" ? "≤" : "≥"} ${h.goal}${h.unit ? " " + h.unit : ""}` : `log ${h.unit || "a number"}`);
+// The last 60 days of a number habit as a line, with the goal as a dashed line.
+function lineChart(h) {
+  const t = today(), pts = [];
+  for (let i = 59; i >= 0; i--) {
+    const d = Money.addDays(t, -i), l = Habits.logOf(S.habitlogs, h, d);
+    if (l?.value != null) pts.push([59 - i, l.value, d]);
+  }
+  if (pts.length < 2) return `<section class="card small muted">Log a few days and a chart of the last 60 days appears here.</section>`;
+  const vals = pts.map((p) => p[1]).concat(h.goal ? [h.goal] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const W = 320, Hh = 120, pad = 6;
+  const x = (i) => pad + (i / 59) * (W - 2 * pad), y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (Hh - 2 * pad);
+  const line = pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+  const last = pts.at(-1), avg = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  return `<section class="card"><h2 class="row"><span>Last 60 days</span><span class="small">avg ${avg.toFixed(1)} · last ${last[1]}${h.unit ? " " + esc(h.unit) : ""}</span></h2>
+    <svg class="linechart" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">
+      ${h.goal ? `<line x1="0" x2="${W}" y1="${y(h.goal)}" y2="${y(h.goal)}" class="goal"/>` : ""}
+      <polyline points="${line}" class="ln"/>${pts.map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="2.5" class="pt"/>`).join("")}</svg>
+    <div class="row small muted"><span>${lo.toFixed(1)} – ${hi.toFixed(1)}</span><span>${h.goal ? "dashed = goal" : ""}</span></div></section>`;
+}
+
+// ---------- month in review ----------
+function renderReview() {
+  const m = S.month, c = calc(), t = today(), dim = Money.daysInMonth(m);
+  const end = m === Money.monthOf(t) ? t : m + "-" + String(dim).padStart(2, "0");
+  const tt = c.totals(m), prev = c.totals(Money.addMonths(m, -1));
+  const change = prev.spent > 0 ? (tt.spent - prev.spent) / prev.spent : null;
+  const top = [...tt.byCat].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const card = c.monthCard(m);
+  const rows = c.categoryRows(m).filter((r) => r.budgeted);
+  const kept = rows.filter((r) => r.spent <= r.available).length;
+  let over = 0, noSpend = 0;
+  for (let i = 1; i <= dim; i++) {
+    const d = m + "-" + String(i).padStart(2, "0");
+    if (d > end) break;
+    const lim = c.dayLimit(m), sp = c.countedOn(d);
+    if (lim && sp > lim) over++;
+    if (!c.spentOn(d)) noSpend++;
+  }
+  const goalLines = liveGoals().map((g) => {
+    const put = liveEntries().filter((e) => e.kind === "goal" && e.goalId === g.id && Money.monthOf(e.date) === m)
+      .reduce((a, e) => a + Money.convert(e.amount, e.currency, g.currency, e.rate || S.settings.rate), 0);
+    return put ? `<div class="row"><span>${esc(g.emoji + " " + g.name)}</span><b class="amt">+${short(put, g.currency)}</b></div>` : "";
+  }).join("");
+  const hs = liveHabits(true).filter((h) => h.start <= end);
+  const habitLines = hs.map((h) => {
+    const pct = Habits.completion(h, S.habitlogs, m + "-01", end);
+    return pct === null ? "" : `<div class="hbar"><span>${esc(h.emoji)}</span><div class="bar"><i style="width:${pct * 100}%"></i></div><span class="num">${Math.round(pct * 100)}%</span></div>`;
+  }).join("");
+  let perfect = 0;
+  for (let i = 1; i <= dim; i++) {
+    const d = m + "-" + String(i).padStart(2, "0");
+    if (d > end) break;
+    if (Habits.dayScore(hs, S.habitlogs, d, t) === 1) perfect++;
+  }
+  const avgs = [...Mood.dayAverages(liveMoods())].filter(([d]) => Money.monthOf(d) === m);
+  const moodAvg = avgs.length ? avgs.reduce((a, [, v]) => a + v, 0) / avgs.length : null;
+  const counts = [0, 0, 0, 0, 0];
+  for (const [, v] of avgs) counts[Math.round(v) - 1]++;
+  const best = (() => {
+    const wd = [[], [], [], [], [], [], []];
+    for (const [d, v] of avgs) wd[Habits.weekday(d) - 1].push(v);
+    const a = wd.map((xs, i) => [i, xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : null]).filter(([, v]) => v !== null);
+    return a.length ? a.sort((x, y) => y[1] - x[1])[0] : null;
+  })();
+  return `<div class="topbar">${backButton()}</div><h1>${monthLabel(m)} <span class="muted small">in review</span></h1>
+    <div class="monthbar"><button data-action="month" data-d="-1" aria-label="Previous month">‹</button><strong>${monthLabel(m)}</strong>
+      <button data-action="month" data-d="1" aria-label="Next month">›</button></div>
+    <section class="card review"><h2>💰 Money</h2>
+      <div class="big amt">${fmt(tt.spent)}</div>
+      <div class="small muted">${change === null ? "spent" : `spent · ${change > 0 ? "▲" : "▼"} ${Math.abs(Math.round(change * 100))} % vs ${monthLabel(Money.addMonths(m, -1))}`}</div>
+      <div class="row" style="margin-top:10px"><span>Income</span><b class="amt">${short(tt.income)}</b></div>
+      ${tt.income ? `<div class="row"><span>Saved</span><b class="amt">${short(tt.income - tt.spent)} (${Math.round((1 - tt.spent / tt.income) * 100)} %)</b></div>` : ""}
+      ${top.length ? `<div class="muted small" style="margin:10px 0 4px">Top categories</div>${top.map(([id, v]) =>
+        `<div class="hbar"><span>${esc(cat(id).emoji)}</span><div class="bar"><i style="width:${(v / top[0][1]) * 100}%;background:${color(id)}"></i></div><span class="num">${short(v)}</span></div>`).join("")}` : ""}
+      ${card.biggest ? `<div class="row small" style="margin-top:8px"><span class="muted">Biggest</span><span>${esc(card.biggest.entry.note || cat(card.biggest.entry.categoryId).name)} · <b>${short(card.biggest.value)}</b></span></div>` : ""}
+      ${rows.length ? `<div class="row small"><span class="muted">Budgets kept</span><span><b>${kept}</b> of ${rows.length}</span></div>` : ""}
+      ${c.dayLimit(m) ? `<div class="row small"><span class="muted">Days over the daily limit</span><span><b>${over}</b></span></div>` : ""}
+      <div class="row small"><span class="muted">No-spend days</span><span><b>${noSpend}</b></span></div></section>
+    ${goalLines ? `<section class="card review"><h2>🎯 Saved toward goals</h2>${goalLines}</section>` : ""}
+    ${habitLines ? `<section class="card review"><h2>✅ Habits</h2>${habitLines}
+      <div class="row small" style="margin-top:6px"><span class="muted">Perfect days (every habit done)</span><b>${perfect}</b></div></section>` : ""}
+    ${moodAvg !== null ? `<section class="card review"><h2>🙂 Mood</h2>
+      <div class="row"><span>Average</span><b>${Mood.FACES[Math.round(moodAvg) - 1]} ${moodAvg.toFixed(1)} / 5</b></div>
+      <div class="faces-count">${counts.map((n, i) => `<span>${Mood.FACES[i]}<b>${n}</b></span>`).join("")}</div>
+      ${best ? `<div class="row small"><span class="muted">Best day of the week</span><b>${WD[best[0]]}</b></div>` : ""}</section>` : ""}`;
+}
+function reviewBanner() {
+  const t = today(), last = Money.addMonths(Money.monthOf(t), -1);
+  if (Number(t.slice(8)) > 7 || S.reviewSeen === last) return "";
+  const any = liveEntries().some((e) => Money.monthOf(e.date) === last) || liveMoods().some((x) => Money.monthOf(x.date) === last);
+  if (!any) return "";
+  return `<div class="banner review-banner"><span class="tap" data-action="open-review" data-month="${last}">📅 Your ${monthLabel(last).split(" ")[0]} in review ›</span>
+    <button class="link" data-action="review-dismiss" data-month="${last}" aria-label="Hide">✕</button></div>`;
+}
+
 // ---------- events ----------
 async function onAction(el) {
   const a = el.dataset.action, id = el.dataset.id;
@@ -1674,6 +2049,38 @@ async function onAction(el) {
     case "suggest": openSuggestSheet(); break;
     case "budget-period": S.budgetPeriod = el.dataset.v; render(); break;
     case "edit-limits": openLimitsSheet(); break;
+    case "usual-add": await usualAdd(Number(el.dataset.i)); break;
+    case "voice": voiceStart(); break;
+    case "set-voice": await saveSettings({ voiceLang: el.dataset.v }); render(); break;
+    case "backup-pw": openBackupPwSheet(); break;
+    case "backup-pw-off":
+      if (!confirm("Turn off the backup password? New backups will be readable without it.")) break;
+      S.backupPw = null; await DB.setMeta("backup_pw", null); $("#sheet").close(); render(); toast("Backup password off"); break;
+    case "goal-edit": openGoalSheet(id); break;
+    case "goal-edit-from-entry": openGoalSheet(S.entries.get(id)?.goalId); break;
+    case "goal-money": openGoalMoneySheet(id, Number(el.dataset.dir)); break;
+    case "goal-delete": {
+      const g = S.goals.get(id);
+      if (!confirm(`Delete ${g.name}? Money put in goes back to your wallet balance.`)) break;
+      const moves = liveEntries().filter((e) => e.kind === "goal" && e.goalId === id).map((e) => ({ ...e, deleted: true }));
+      await save("goals", [{ ...g, deleted: true }]);
+      if (moves.length) await save("entries", moves);
+      $("#sheet").close(); render(); break;
+    }
+    case "debt-edit": openDebtSheet(id); break;
+    case "debt-delete": $("#sheet").close(); await removeRecord("debts", id); break;
+    case "debts-paid-toggle": S.showPaid = !S.showPaid; render(); break;
+    case "sub-repeat": await subRepeat(el.dataset.key); break;
+    case "sub-dismiss":
+      await saveSettings({ subsDismissed: [...(S.settings.subsDismissed || []), el.dataset.key] }); render(); break;
+    case "habit-value": openValueSheet(S.habits.get(id), el.dataset.date); break;
+    case "value-clear": {
+      const h = S.habits.get(id);
+      await save("habitlogs", [{ id: Habits.logKey(h.id, el.dataset.date), habitId: h.id, date: el.dataset.date, value: null, deleted: true }]);
+      $("#sheet").close(); render(); break;
+    }
+    case "open-review": go({ tab: "money", view: { name: "review" } }); S.month = el.dataset.month; render(); break;
+    case "review-dismiss": S.reviewSeen = el.dataset.month; await DB.setMeta("review_seen", el.dataset.month); render(); break;
     case "limits-help": {
       const box = $("#sheet .help");
       box.hidden = !box.hidden;
@@ -1888,6 +2295,8 @@ document.addEventListener("visibilitychange", async () => {
     await DB.setMeta("keywords_version", Defaults.KEYWORDS_VERSION);
   }
   S.lock = (await DB.getMeta("lock")) || null;
+  S.backupPw = (await DB.getMeta("backup_pw")) || null;
+  S.reviewSeen = (await DB.getMeta("review_seen")) || null;
   if (S.lock) showLock();
   if (!(await DB.getMeta("seeded_habits"))) { // once only, so deleting Jogging doesn't bring it back
     if (!S.habits.size) await save("habits", [Defaults.starterHabit(today())]);

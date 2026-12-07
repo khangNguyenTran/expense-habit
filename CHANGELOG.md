@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0 — 2026-12-07 (8 new features)
+- **⚡ One-tap usual entries:** what you log most (same note, amount and category, twice or more in ~4 months) appears as buttons above the entry box. One tap adds it, with Undo.
+- **🎤 Voice:** a mic button next to the entry box uses the phone's speech recognition (Vietnamese or English, set in Settings → Voice).
+  - The parser understands spoken amounts: "45 nghìn phở", "1 triệu 2 tiền nhà", "1 triệu rưỡi", "5 đô kopi", "45.000 đồng". This also works with the keyboard's 🎤 dictation.
+  - (A "Hey Siri" Shortcut can't write into the home-screen app, because iPhone keeps its data separate from Safari.)
+- **🔐 Password-protected backup:** Settings → Backup → Password.
+  - Backups are encrypted with AES-256-GCM, using a key from PBKDF2-SHA256 with 200,000 rounds. Nothing in the file is readable without the password.
+  - Restore asks for it (this phone fills it in), and a wrong password is refused.
+  - The password stays on the phone, never in the backup.
+  - The PC importer reads locked backups with `KJ_PASSWORD` / `--password` (it needs `pip install cryptography`).
+- **🎯 Savings goals:** a name, a target, "reach it by" (optional), and "＋ Add money" / "− Take out", shown as a ring with "save X a month". Goal money leaves your wallet balance but isn't spending.
+- **🤝 Who owes whom:** "Minh owes you 150k" / "You owe Lan 200k" with totals, and a "Paid back" tick (paid ones fold away). It doesn't touch your spending.
+- **📅 Month in review:** a link under the summary, plus a banner on Today in the first week of each month. It shows:
+  - money: spent vs last month, top categories, biggest, budgets kept, days over the limit, no-spend days;
+  - goals added to;
+  - each habit's % and perfect days;
+  - mood: average, faces, best weekday.
+- **🔁 Spot subscriptions:** the same note with a similar amount in 2+ of the last 3 months (at most once a month) gets "A subscription? Make it repeat / No".
+- **🔢 Number habits:** a new habit type, "A number to log" (sleep h, weight kg…).
+  - Optional goal, "at least" or "at most".
+  - Tap or swipe to enter the value.
+  - The habit screen has a 60-day line chart with the goal line, and CSV exports the values.
+- **Back** now also returns the Money tab to the month you were on.
+- **Smarter category guess:** typo matching only for words of 5+ letters (a name like "Tuấn" no longer looks like "quần").
+- **Backups:** schema 5, adding goals and debts (IndexedDB v5). Older backups still restore.
+- **Tests:** 96 Node, 12 Python.
+
 ## 0.4.4 — 2026-12-07
 - **Donut charts for Today and This week** on the Money tab, as well as This month. The three cards are stacked one below the other, each with its total and the top categories (tap one to open it).
   - Past months show only their month.

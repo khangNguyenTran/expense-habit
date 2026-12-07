@@ -313,3 +313,25 @@ html.typing, html.typing body { overflow: hidden; overscroll-behavior: none; }
 .help .steps { padding-left: 20px; }
 .help .example { background: var(--card); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .help .example p { margin: 6px 0 0; }
+
+/* 0.5.0 */
+.usual { margin: 0 0 8px; padding-top: 0; }
+.usual .chip { font-size: 13px; white-space: nowrap; }
+.micbtn { border: 1px solid var(--line); background: var(--card); border-radius: 999px; width: 44px; min-height: 44px; font-size: 20px; padding: 0; flex: none; }
+.micbtn.listening { background: var(--bad); border-color: var(--bad); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.review-link { display: block; margin: -4px 4px 12px; }
+.review h2 { margin-bottom: 6px; }
+.faces-count { display: flex; justify-content: space-between; margin: 8px 0; font-size: 22px; }
+.faces-count span { display: flex; flex-direction: column; align-items: center; }
+.faces-count b { font-size: 13px; }
+.banner.review-banner { background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.subs { border: 1px dashed var(--line); }
+.goalhead { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+ul.list li .ring { flex: none; }
+.linechart { width: 100%; height: 120px; display: block; }
+.linechart .ln { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.linechart .pt { fill: var(--accent); }
+.linechart .goal { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.owesum { margin: -2px 4px 8px; }
+.amt.in { color: var(--income); }

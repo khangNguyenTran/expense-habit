@@ -43,10 +43,36 @@
 
   const YESTERDAY_ONE = ["hqua", "yesterday"];
 
+  // Spoken amounts (voice or keyboard dictation) into the short forms the parser knows:
+  // "45 nghìn phở" -> "45k phở", "1 triệu 2" -> "1tr2", "1 triệu rưỡi" -> "1.5tr", "5 đô" -> "5sgd", "45.000 đồng" -> "45.000đ".
+  const THOUSAND = ["nghin", "ngan", "ngin", "k", "thousand"];
+  const MILLION = ["trieu", "tr", "cu", "million"];
+  const DOLLAR = ["do", "dola", "dollar", "dollars", "sgd", "s$"];
+  const DONG = ["dong", "vnd", "d"];
+  function normalizeSpoken(text) {
+    const tok = String(text).trim().split(/\s+/).filter(Boolean);
+    const out = [];
+    for (let i = 0; i < tok.length; i++) {
+      const n = tok[i], next = tok[i + 1] !== undefined ? fold(tok[i + 1]) : "";
+      if (!/^\d+([.,]\d+)?$/.test(n) || !next) { out.push(n); continue; }
+      const after = tok[i + 2] !== undefined ? fold(tok[i + 2]) : "";
+      if (MILLION.includes(next)) {
+        if (after === "ruoi") { out.push(n + ".5tr"); i += 2; }
+        else if (/^\d{1,3}$/.test(tok[i + 2] || "")) { out.push(n + "tr" + tok[i + 2]); i += 2; }
+        else { out.push(n + "tr"); i += 1; }
+      } else if (THOUSAND.includes(next)) {
+        if (after === "ruoi") { out.push(n + ".5k"); i += 2; } else { out.push(n + "k"); i += 1; }
+      } else if (DOLLAR.includes(next)) { out.push(n + "sgd"); i += 1; }
+      else if (DONG.includes(next)) { out.push(n + "đ"); i += 1; }
+      else out.push(n);
+    }
+    return out.join(" ");
+  }
+
   // "45k pho", "+25tr salary", "pho 45k hôm qua", "5 sgd kopi"
   // Returns { amount, currency, note, income, dayOffset } or null when there is no amount.
   function parseEntry(text, currency) {
-    let t = String(text).trim();
+    let t = normalizeSpoken(text);
     const income = t.startsWith("+");
     if (income) t = t.slice(1).trim();
     let tokens = t.split(/\s+/).filter(Boolean);
@@ -82,7 +108,7 @@
   // What past entries teach: the category last used for each note, and word -> category counts.
   function buildHistory(entries) {
     const exact = new Map(), votes = new Map();
-    const sorted = entries.filter((e) => !e.deleted && e.note && e.categoryId && e.kind !== "transfer")
+    const sorted = entries.filter((e) => !e.deleted && e.note && e.categoryId && ["expense", "income"].includes(e.kind ?? "expense"))
       .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
     for (const e of sorted) {
       exact.set(fold(e.note), e.categoryId);
@@ -147,7 +173,8 @@
         const k = fold(kw);
         if (k.includes(" ") || k.length < 4) continue;
         for (const w of ws) {
-          if (w.length >= 4 && (w.startsWith(k) || near(w, k))) return c.id;
+          // a typo only for longer words: "quan" (clothes) one letter from "tuan" (a name) is a false match
+          if (w.length >= 4 && (w.startsWith(k) || (k.length >= 5 && near(w, k)))) return c.id;
         }
       }
     }
@@ -168,7 +195,7 @@
     return words.slice(0, 3).join(" ");
   }
 
-  const api = { parseAmount, parseEntry, guessCategory, buildHistory, walletFor, keywordFor, fold };
+  const api = { parseAmount, parseEntry, guessCategory, buildHistory, walletFor, keywordFor, fold, normalizeSpoken };
   if (typeof module !== "undefined") module.exports = api;
   else root.Parse = api;
 })(this);

@@ -68,7 +68,7 @@
       if (spentCache.has(month)) return spentCache.get(month);
       const t = { income: 0, spent: 0, need: 0, want: 0, byCat: new Map() };
       for (const e of byMonth.get(month) || []) {
-        if (e.kind === "transfer") continue; // moving money between wallets isn't spending
+        if (e.kind !== "expense" && e.kind !== "income") continue; // transfers and goal savings aren't spending
         const v = entryValue(e, cur, rate);
         if (e.kind === "income") { t.income += v; continue; }
         t.spent += v;
@@ -266,6 +266,7 @@
     for (const e of live(entries)) {
       const r = e.rate || rate, from = e.walletId || defaultId;
       if (e.kind === "income") add(from, e.amount, e.currency, r);
+      else if (e.kind === "goal") add(from, -e.amount, e.currency, r); // set aside for a goal (negative = taken back)
       else if (e.kind === "transfer") {
         add(from, -e.amount, e.currency, r);
         add(e.toWalletId, e.toAmount ?? e.amount, e.toCurrency || e.currency, r);
@@ -285,6 +286,20 @@
     return out;
   }
 
+  // Savings goals: what's been put in (entries of kind "goal"), what's left, and what to save each month.
+  function goalProgress(goal, entries, rate, today) {
+    const saved = live(entries).filter((e) => e.kind === "goal" && e.goalId === goal.id)
+      .reduce((s, e) => s + convert(e.amount, e.currency, goal.currency, e.rate || rate), 0);
+    const left = Math.max(0, goal.target - saved);
+    let monthsLeft = null;
+    if (goal.by) {
+      const [y1, m1] = monthOf(today).split("-").map(Number), [y2, m2] = goal.by.split("-").map(Number);
+      monthsLeft = Math.max(0, (y2 - y1) * 12 + (m2 - m1) + 1); // this month counts
+    }
+    return { saved, left, pct: goal.target > 0 ? saved / goal.target : 0, monthsLeft,
+      perMonth: monthsLeft ? left / monthsLeft : null, done: saved >= goal.target };
+  }
+
   // 50/30/20 helper: split income into Need and Want budgets, each spread by last month's spending.
   function suggestBudgets(income, categories, lastMonthByCat, targets, currency) {
     const step = currency === "VND" ? 10000 : 1;
@@ -302,7 +317,7 @@
   }
 
   const api = { localDate, addDays, monthOf, addMonths, daysInMonth, convert, entryValue,
-    budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory, weekMonday, DEFAULT_EXCLUDE };
+    budgetFor, makeCalc, dueRepeats, suggestBudgets, walletBalances, dailyByCategory, weekMonday, DEFAULT_EXCLUDE, goalProgress };
   if (typeof module !== "undefined") module.exports = api;
   else root.Money = api;
 })(this);

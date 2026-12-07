@@ -74,6 +74,13 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT kind, wallet_id, to_wallet_id, to_amount FROM entries").fetchone(), ("transfer", "bank", "sgd", 245))
         self.assertEqual(ib.merge(self.con, [{"id": "cash", "updated_at": "x", "name": "Cash", "currency": "VND", "opening": 0}], "wallets"), (1, 0, 0))
 
+    def test_locked_backup_needs_a_password(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "locked.json"
+            p.write_text(json.dumps({"app": "khangjournal", "encrypted": 1, "kdf": {"salt": "AA==", "iter": 1}, "iv": "AA==", "data": "AA=="}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ib.load_backup(p)
+
     def test_m0_entries_get_defaults(self):
         ib.merge(self.con, [entry("a", "t1")])
         self.assertEqual(self.con.execute("SELECT kind, category_id FROM entries").fetchone(), ("expense", "other"))
