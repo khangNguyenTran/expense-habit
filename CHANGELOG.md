@@ -1,5 +1,23 @@
 # Changelog
 
+## Windows app 0.1.0 — 2026-12-07 (first version, M4)
+- **KhangJournal.exe** (with `KhangJournal.lnk`), a one-folder build in the project folder; it only reads, logging stays on the phone.
+- **Import:** every time it opens, it imports `iCloudDrive\KhangJournal\Data\KhangJournal-backup.json` if the file changed since last time. **Import backup…** picks any backup file. Re-importing never creates duplicates (newest change wins, deletes are kept).
+- **Money:** month by month (‹ › and This month):
+  - summary (spent, income, saved and savings rate, budget, left, safe per day, pace);
+  - Needs / Wants / Saved against your 50/30/20 targets;
+  - what you paid in each currency;
+  - budget vs actual per category, with rollover;
+  - the last 12 months' spending and income;
+  - top notes;
+  - wallets, savings goals and who owes whom.
+- **Entries:** every entry, with a search box (✕ to clear), a month and a type filter, and totals.
+- **Habits:** per year, each habit's streak, best streak and completion (last 30 days, this year, all time), a GitHub-style year grid for all habits or one (hover a day to see it), and a values chart for number habits.
+- **Mood:** year in pixels (hover a day), average per month, insights (last 30 days, best and hardest weekday, habits that go with better days), mood by tag, and a searchable list of check-ins.
+- **Export CSV…:** the same two files as the phone (money, and one row per day with mood and every habit), readable by Excel.
+- All numbers come from the phone's own code (run by QuickJS), so the PC and the phone always agree. A test checks the PC's answers against Node's on made-up data.
+- Locked (password) backups need the `cryptography` package, which isn't installed yet: the app says so instead of importing.
+
 ## 0.6.2 — 2026-12-07
 - The 🔁 next to an entry only shows while its repeat is on; untick the repeat and it goes away.
 

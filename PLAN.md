@@ -2,7 +2,7 @@
 
 The app is named **KhangJournal** (renamed 2026-12-06 from "Expense & Habit"). It has three parts: expenses, habits and mood.
 
-Status: **0.5.0**: all phone features built (see CHANGELOG). Next: whatever the user asks; the PC app (M4) later.
+Status: phone **0.6.2**, Windows app **0.1.0** (M4 built 2026-12-07: import, Money / Entries / Habits / Mood reports, CSV). Next: whatever the user asks.
 
 Your choices:
 - **Where it runs:** a PWA on your **iPhone** for logging, plus a Windows PC exe for viewing.

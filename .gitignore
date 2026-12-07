@@ -2,6 +2,7 @@
 tracker.db
 *.db
 *backup*.json
+*.md
 
 # PC builds
 build/
@@ -10,3 +11,5 @@ versions/
 *.exe
 *.lnk
 __pycache__/
+*.spec
+dist/
