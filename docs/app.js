@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -177,7 +177,6 @@ function quickEntry() {
       <input id="qe-text" name="text" placeholder="45k pho · +25tr salary" autocomplete="off"
         autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
       <button type="button" class="curchip" data-action="toggle-cur">${sym()}</button>
-      <button type="button" class="micbtn" data-action="voice" aria-label="Say it">🎤</button>
       <button class="btn" type="submit">Add</button>
     </div>
     <div class="qe-preview" id="qe-preview"></div>
@@ -993,9 +992,6 @@ function renderSettings() {
     <p class="small muted" style="margin:-6px 4px 12px">${liveWallets().length > 1
       ? "Type <b>@name</b> in quick entry to pick a wallet, e.g. <b>@momo 45k pho</b>."
       : "One wallet for everything. Add another only if you want to keep money apart (e.g. SGD)."}</p>
-    <h2>Voice</h2><section class="card"><div class="seg">${[["vi-VN", "Tiếng Việt"], ["en-US", "English"]].map(([v, l]) =>
-      `<button data-action="set-voice" data-v="${v}" class="${(S.settings.voiceLang || "vi-VN") === v ? "on" : ""}">${l}</button>`).join("")}</div>
-      <p class="small muted">The language the 🎤 button listens for. Say e.g. "45 nghìn phở", "1 triệu 2 tiền nhà" or "5 đô kopi".</p></section>
     <h2>Privacy</h2><ul class="list"><li class="tap" data-action="lock-settings"><span class="em">🔒</span>
       <div class="mid"><div>App lock</div><div class="small muted">${S.lock ? "On: passcode" + (S.lock.credId ? " + Face ID" : "") : "Off"}</div></div><span class="chev">›</span></li></ul>
     <h2>Habits</h2><ul class="list">${liveHabits(true).map((h) => `<li class="tap" data-action="edit-habit" data-id="${h.id}">
@@ -1688,36 +1684,6 @@ async function usualAdd(i) {
   afterSave(e);
 }
 
-// ---------- voice ----------
-// The phone's own speech recognition fills the entry box; the parser understands "45 nghìn phở", "1 triệu 2", "5 đô".
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listening = null;
-function voiceStart() {
-  if (listening) { listening.stop(); return; }
-  if (!Speech) {
-    toast("Voice isn't available here. Tap the 🎤 on the keyboard and say e.g. “45 nghìn phở”.");
-    $("#qe-text")?.focus();
-    return;
-  }
-  const rec = new Speech();
-  rec.lang = S.settings.voiceLang || "vi-VN";
-  rec.interimResults = true;
-  rec.maxAlternatives = 1;
-  const btn = $("[data-action=voice]");
-  btn?.classList.add("listening");
-  rec.onresult = (ev) => {
-    const i = $("#qe-text");
-    if (!i) return;
-    i.value = [...ev.results].map((r) => r[0].transcript).join(" ").trim();
-    updatePreview();
-  };
-  rec.onerror = (ev) => toast(ev.error === "not-allowed" || ev.error === "service-not-allowed"
-    ? "Allow the microphone for this app (iPhone Settings → Safari → Microphone)" : "Didn't catch that. Tap 🎤 and try again.");
-  rec.onend = () => { btn?.classList.remove("listening"); listening = null; };
-  listening = rec;
-  rec.start();
-}
-
 // ---------- password-protected backup ----------
 // The password stays on this phone only (like the app lock); it is never put in the backup.
 function openBackupPwSheet() {
@@ -2050,8 +2016,6 @@ async function onAction(el) {
     case "budget-period": S.budgetPeriod = el.dataset.v; render(); break;
     case "edit-limits": openLimitsSheet(); break;
     case "usual-add": await usualAdd(Number(el.dataset.i)); break;
-    case "voice": voiceStart(); break;
-    case "set-voice": await saveSettings({ voiceLang: el.dataset.v }); render(); break;
     case "backup-pw": openBackupPwSheet(); break;
     case "backup-pw-off":
       if (!confirm("Turn off the backup password? New backups will be readable without it.")) break;

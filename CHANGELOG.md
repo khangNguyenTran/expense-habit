@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1 — 2026-12-07
+- **Removed the 🎤 voice button** and Settings → Voice: it didn't work on the iPhone. Spoken amounts typed by the keyboard's own dictation ("45 nghìn phở") are still understood.
+
 ## 0.5.0 — 2026-12-07 (8 new features)
 - **⚡ One-tap usual entries:** what you log most (same note, amount and category, twice or more in ~4 months) appears as buttons above the entry box. One tap adds it, with Undo.
 - **🎤 Voice:** a mic button next to the entry box uses the phone's speech recognition (Vietnamese or English, set in Settings → Voice).

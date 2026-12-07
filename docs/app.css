@@ -317,9 +317,6 @@ html.typing, html.typing body { overflow: hidden; overscroll-behavior: none; }
 /* 0.5.0 */
 .usual { margin: 0 0 8px; padding-top: 0; }
 .usual .chip { font-size: 13px; white-space: nowrap; }
-.micbtn { border: 1px solid var(--line); background: var(--card); border-radius: 999px; width: 44px; min-height: 44px; font-size: 20px; padding: 0; flex: none; }
-.micbtn.listening { background: var(--bad); border-color: var(--bad); animation: pulse 1s infinite; }
-@keyframes pulse { 50% { opacity: .55; } }
 .review-link { display: block; margin: -4px 4px 12px; }
 .review h2 { margin-bottom: 6px; }
 .faces-count { display: flex; justify-content: space-between; margin: 8px 0; font-size: 22px; }
