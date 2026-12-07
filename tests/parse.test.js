@@ -62,9 +62,9 @@ test("entry without an amount is null", () => {
 
 const cats = starterCategories("2026-12-06T00:00:00Z", "2026-12");
 const guesses = [
-  ["phở bò", "food"], ["Pho", "food"], ["cà phê sữa đá", "food"], ["kopi", "food"],
-  ["grab", "commute"], ["đổ xăng", "commute"], ["tiền điện", "home"], ["netflix", "subs"],
-  ["đám cưới bạn", "gifts"], ["salary", "income"], ["lương tháng 12", "income"], ["sách", "education"],
+  ["pho", "food"], ["Pho", "food"], ["iced coffee", "food"], ["kopi", "food"],
+  ["grab", "commute"], ["petrol", "commute"], ["electricity", "home"], ["netflix", "subs"],
+  ["friend's wedding", "gifts"], ["salary", "income"], ["december bonus", "income"], ["books", "education"],
   ["shopee", "shopping"], ["xyz", null],
 ];
 for (const [note, id] of guesses) {
@@ -90,9 +90,9 @@ test("keyword to learn", () => {
 
 test("auto-detect: more keywords and near matches", () => {
   const c = starterCategories("t", "2026-12");
-  for (const [note, id] of [["grabbike", "commute"], ["coffe", "food"], ["netflx", "subs"], ["bún chả hà nội", "food"],
-    ["tiền nước", "home"], ["vé máy bay đà nẵng", "travel"], ["highlands", "food"], ["lì xì cháu", "gifts"],
-    ["thuốc cảm", "health"], ["ielts", "education"], ["cổ tức", "income"]]) {
+  for (const [note, id] of [["grabbike", "commute"], ["coffe", "food"], ["netflx", "subs"], ["bun cha hanoi", "food"],
+    ["water bill", "home"], ["flight to danang", "travel"], ["highlands", "food"], ["red packet", "gifts"],
+    ["medicine", "health"], ["ielts", "education"], ["dividends", "income"]]) {
     assert.strictEqual(guessCategory(note, c), id, note);
   }
 });
@@ -122,11 +122,20 @@ test("@wallet token", () => {
   assert.strictEqual(walletFor("old", wallets), null);
 });
 
-test("fruit and the long food list land in Food, without stealing family/gift/commute notes", () => {
-  for (const n of ["táo", "táo cam", "táo + cam", "chuối xoài", "fruit", "apple banana", "trái bơ", "bánh xèo",
-    "nasi lemak", "chicken rice", "circle k", "milk tea", "bún đậu mắm tôm", "sữa chua"])
+test("English notes: fruit and the long food list land in Food, without stealing other categories", () => {
+  for (const n of ["apple", "apple + orange", "apple orange", "fruit", "bananas", "banh mi", "lunch with team",
+    "groceries", "chicken rice", "milk tea", "nasi lemak", "circle k", "subway", "steak"])
     assert.strictEqual(guessCategory(n, cats), "food", n);
-  for (const [n, id] of [["gửi mẹ", "family"], ["tiền bố", "family"], ["đưa mẹ", "family"], ["quà sinh nhật", "gifts"],
-    ["sửa xe", "commute"], ["thuốc cảm", "health"], ["apple music", "subs"]])
+  for (const [n, id] of [["apple music", "subs"], ["apple store", "shopping"], ["grab home", "commute"],
+    ["send home mom", "family"], ["phone bill", "home"], ["steam", "fun"], ["wedding gift", "gifts"],
+    ["be", null], ["con", null]])
     assert.strictEqual(guessCategory(n, cats), id, n);
+});
+
+test("phones drop the old Vietnamese starter words but keep words the user added", () => {
+  const { keywordUpdates } = require("../docs/defaults.js");
+  const have = new Map([["family", { id: "family", keywords: ["bố mẹ", "con", "em", "chú Tư"] }]]);
+  const [fam] = keywordUpdates(have, "now").filter((c) => c.id === "family");
+  assert.ok(!fam.keywords.includes("con") && !fam.keywords.includes("bố mẹ"));
+  assert.ok(fam.keywords.includes("chú Tư") && fam.keywords.includes("mom"));
 });

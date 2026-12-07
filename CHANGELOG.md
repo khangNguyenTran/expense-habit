@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 — 2026-12-07
+- **Auto-detect is now English.** Every category's word list was rewritten in English, plus brands and dish names you'd write in English (Grab, Shopee, Highlands, pho, banh mi). Food has about 356 words, including fruit ("apple + orange" → Food).
+- The phone removes the old Vietnamese starter words by itself, and keeps any words you added. This fixes English words being caught by Vietnamese ones (e.g. "be" went to Commute, "con" to Family).
+- Notes you've logged before still teach the app, whatever language they're in.
+
 ## 0.5.2 — 2026-12-07
 - **Much longer Food list** (about 456 words; categories update on the phone by themselves):
   - fruit in Vietnamese and English (táo, cam, chuối, xoài, sầu riêng, trái bơ, apple, mango...), so "táo" and "táo + cam" are Food;
