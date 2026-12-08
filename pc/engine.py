@@ -66,3 +66,10 @@ class Engine:
 
     def csv(self, day=None):
         return self.call("csv", day or today())
+
+    def wallets(self):
+        return self.call("wallets")
+
+    def merge_wallet(self, from_id, to_id):
+        """The records a wallet merge changes ({store: [records]}), not yet stamped or saved."""
+        return self.call("mergeWallet", from_id, to_id)

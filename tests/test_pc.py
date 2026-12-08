@@ -70,6 +70,76 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(app.short(12, "SGD"), "S$12")
 
 
+class SyncTest(unittest.TestCase):
+    """Changes made on the PC reach the phone through KhangJournal-from-PC.json, which the phone's Restore reads."""
+
+    def setUp(self):
+        import app
+        self.app = app
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.phone = pc_fixture.backup()
+        self.write_backup(self.phone)
+        self.data = app.Data(self.dir / "t.db", self.dir)
+        self.data.import_file(self.dir / "KhangJournal-backup.json", lambda n: None)
+
+    def tearDown(self):
+        self.data.con.close()
+        self.tmp.cleanup()
+
+    def write_backup(self, b):
+        (self.dir / "KhangJournal-backup.json").write_text(json.dumps(b), encoding="utf-8")
+
+    def test_phone_restore_applies_a_pc_delete(self):
+        item = self.data.change("Deleted Lunch", {"entries": [{**self.data.record("entries", "f1"), "deleted": True}]})
+        self.assertEqual(self.data.info["counts"]["entries"], 131)
+        sent = self.data.pc_path()
+        # The phone's own restore code: checkBackup + mergeRecords against what the phone has.
+        js = ("const M=require('./docs/merge.js');const fs=require('fs');"
+              "const pc=M.checkBackup(JSON.parse(fs.readFileSync(process.argv[1],'utf8')));"
+              "const phone=JSON.parse(fs.readFileSync(process.argv[2],'utf8')).stores;"
+              "const w=M.mergeRecords(new Map(phone.entries.map(e=>[e.id,e])),pc.entries);"
+              "console.log(JSON.stringify(w.map(e=>[e.id,e.deleted])))")
+        out = subprocess.run(["node", "-e", js, str(sent), str(self.dir / "KhangJournal-backup.json")], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [["f1", True]])
+        self.assertFalse(self.data.stale(item))
+
+    def test_waiting_list_clears_once_the_phone_has_it(self):
+        self.data.change("Deleted Lunch", {"entries": [{**self.data.record("entries", "f1"), "deleted": True}]})
+        self.assertEqual(self.data.outbox(), [("entries", "f1")])
+        # an older phone backup doesn't undo the delete, and the change keeps waiting
+        self.data.import_file(self.dir / "KhangJournal-backup.json", lambda n: None)
+        self.assertTrue(self.data.record("entries", "f1")["deleted"])
+        self.assertEqual(len(self.data.outbox()), 1)
+        # the phone restored the PC file, then backed up: it has the delete now
+        self.phone["stores"]["entries"] = [self.data.record("entries", "f1") if e["id"] == "f1" else e
+                                           for e in self.phone["stores"]["entries"]]
+        self.write_backup(self.phone)
+        self.data.import_file(self.dir / "KhangJournal-backup.json", lambda n: None)
+        self.assertEqual(self.data.outbox(), [])
+        self.assertFalse(self.data.pc_path().exists())
+
+    def test_undo_refuses_after_a_newer_phone_edit(self):
+        item = self.data.change("Deleted Lunch", {"entries": [{**self.data.record("entries", "f1"), "deleted": True}]})
+        edited = {**self.data.record("entries", "f1"), "deleted": False, "amount": 99, "updated_at": "2099-01-01T00:00:00.000Z"}
+        self.phone["stores"]["entries"] = [edited if e["id"] == "f1" else e for e in self.phone["stores"]["entries"]]
+        self.write_backup(self.phone)
+        self.data.import_file(self.dir / "KhangJournal-backup.json", lambda n: None)
+        self.assertTrue(self.data.stale(item))
+        with self.assertRaises(ValueError):
+            self.data.undo(item["id"])
+        self.assertEqual(self.data.record("entries", "f1")["amount"], 99)
+
+    def test_merge_wallet_then_undo(self):
+        changes = self.data.engine.merge_wallet("card", "cash")
+        self.assertTrue(any(e["id"] == "tr1" and e["deleted"] for e in changes["entries"]))  # cash -> card transfer
+        item = self.data.change("Merged Card into Wallet", changes)
+        self.assertEqual([w["name"] for w in self.data.engine.wallets()], ["Wallet"])
+        self.data.undo(item["id"])
+        self.assertEqual([w["name"] for w in self.data.engine.wallets()], ["Wallet", "Card"])
+
+
 class AppTest(unittest.TestCase):
     def test_selftest_on_made_up_data(self):
         import app

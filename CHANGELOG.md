@@ -1,5 +1,25 @@
 # Changelog
 
+## Windows app 0.2.0 — 2026-12-08
+- **Tab labels are bigger** (11 pt), and there's a new **Settings** tab.
+- **Delete entries on the PC:** select one or several rows in Entries (Shift / Ctrl + click), then press Delete or right-click → Delete.
+- **Undo:** the Undo button in the bottom bar (for a few seconds after a change), Ctrl+Z, or **Recent changes**, a panel next to the Entries table. It lists the last 30 changes, each with its own Undo, and is kept after closing. A change whose entry was edited again since (e.g. on the phone) says "changed since" and won't overwrite it.
+- **Right-click menus:**
+  - Entries: Delete · Copy · Show the month in Money · Only this category · Only this note.
+  - Money: on budget rows and top notes, "Show these entries".
+  - Recent changes: Undo. Check-ins: Copy. Wallets: Merge into…
+- **Settings:**
+  - phone backup folder (Change…);
+  - "Import the phone's backup when this app opens" tick, plus Import now;
+  - changes waiting for the phone;
+  - wallets with their balances and **Merge into…**: moves one wallet's entries and starting balance into another, removes transfers between the two, then deletes it (undoable);
+  - CSV folder;
+  - About.
+- **Changes reach the phone:** every delete, undo or merge made on the PC is saved in **KhangJournal-from-PC.json**, next to the phone's backup in iCloud Drive → KhangJournal → Data. On the phone: Settings → Restore… → that file. The newest change wins on both sides, so nothing newer on the phone is lost. The file clears itself once a phone backup has the changes.
+
+## 0.6.3 — 2026-12-08
+- The backup help now explains restoring **KhangJournal-from-PC.json** to bring in what you deleted or merged on the PC.
+
 ## Windows app 0.1.0 — 2026-12-07 (first version, M4)
 - **KhangJournal.exe** (with `KhangJournal.lnk`), a one-folder build in the project folder; it only reads, logging stays on the phone.
 - **Import:** every time it opens, it imports `iCloudDrive\KhangJournal\Data\KhangJournal-backup.json` if the file changed since last time. **Import backup…** picks any backup file. Re-importing never creates duplicates (newest change wins, deletes are kept).

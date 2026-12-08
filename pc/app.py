@@ -14,7 +14,8 @@ import os
 import sys
 import tkinter as tk
 import traceback
-from datetime import date, datetime
+import uuid
+from datetime import date, datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -23,8 +24,9 @@ import engine  # noqa: E402
 import import_backup as ib  # noqa: E402
 
 APP_NAME = "KhangJournal"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 BACKUP_NAME = "KhangJournal-backup.json"
+PC_FILE = "KhangJournal-from-PC.json"  # changes made on the PC, for the phone to restore
 ICON = str(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "khangjournal.ico")
 
 # The phone's colours (docs/app.css), used inside charts only.
@@ -80,17 +82,31 @@ def add_months(m, n):
     return f"{k // 12}-{k % 12 + 1:02d}"
 
 
+def short_path(p, n=58):
+    """A long folder path cut from the left, so its end (the part that matters) shows."""
+    p = str(p)
+    return p if len(p) <= n else "…" + p[-(n - 1):]
+
+
 def day_label(d):
     return datetime.strptime(d, "%Y-%m-%d").strftime("%a %d %b %Y")
 
 
 # ---------- data: SQLite + the engine ----------
+def now_iso():
+    """A stamp like the phone's (new Date().toISOString()), so the newest change wins on both sides."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 class Data:
-    def __init__(self, db_path, data_dir):
-        self.db_path, self.data_dir = Path(db_path), Path(data_dir)
+    def __init__(self, db_path, data_dir=None):
+        self.db_path = Path(db_path)
         self.con = ib.connect(self.db_path)
         with self.con:
             self.con.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+            # Records changed on the PC that the phone doesn't have yet (they go into PC_FILE).
+            self.con.execute("CREATE TABLE IF NOT EXISTS outbox (store TEXT, id TEXT, PRIMARY KEY (store, id))")
+        self.data_dir = Path(data_dir or self.get("data_dir") or ib.BACKUP_DIR)
         self.engine = engine.Engine()
         self.info = None
 
@@ -116,10 +132,19 @@ class Data:
             if not password:
                 raise ValueError("it has a password, and none was typed")
         stores = ib.load_backup(path, password)
+        waiting = {k: (self.record(*k) or {}).get("updated_at", "") for k in self.outbox()}
         added = updated = 0
         for table, records in stores.items():
             a, u, _ = ib.merge(self.con, records, table)
             added, updated = added + a, updated + u
+        # A phone backup that has a PC change (or something newer) means the phone got it: stop sending it.
+        if raw.get("device_id") != "pc":
+            have = {(t, r.get("id")): r.get("updated_at") or "" for t, rs in stores.items() for r in rs if isinstance(r, dict)}
+            with self.con:
+                for k, stamp in waiting.items():
+                    if k in have and have[k] >= stamp:
+                        self.con.execute("DELETE FROM outbox WHERE store=? AND id=?", k)
+            self.write_pc_file()
         self.put("last_import", {"file": path.name, "at": datetime.now().isoformat(timespec="minutes")})
         if path.resolve() == self.backup_path().resolve():
             self.put("imported_mtime", path.stat().st_mtime)
@@ -128,6 +153,78 @@ class Data:
 
     def backup_path(self):
         return self.data_dir / BACKUP_NAME
+
+    def pc_path(self):
+        return self.data_dir / PC_FILE
+
+    def record(self, store, rid):
+        row = self.con.execute(f"SELECT data FROM {store} WHERE id=?", (rid,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def outbox(self):
+        return [tuple(r) for r in self.con.execute("SELECT store, id FROM outbox")]
+
+    def _save(self, store, rec, stamp):
+        ib.merge(self.con, [{**rec, "updated_at": stamp}], store)
+        with self.con:
+            self.con.execute("INSERT OR IGNORE INTO outbox (store, id) VALUES (?, ?)", (store, rec["id"]))
+
+    def change(self, msg, changes):
+        """Saves PC edits ({store: [records]}) with a fresh stamp, keeps how to undo them (Recent changes),
+        and rewrites the file the phone restores. Returns the Recent-changes item."""
+        stamp = now_iso()
+        undo = []
+        for store, recs in changes.items():
+            for r in recs:
+                before = self.record(store, r["id"])
+                self._save(store, r, stamp)
+                if before:
+                    undo.append({"store": store, "before": before, "stamp": stamp})
+        item = {"id": uuid.uuid4().hex, "msg": msg, "at": datetime.now().isoformat(timespec="minutes"),
+                "changes": undo, "done": False}
+        self.put("undo_log", ([item] + self.get("undo_log", []))[:30])
+        self.write_pc_file()
+        self.reload()
+        return item
+
+    def stale(self, item):
+        """True when one of the item's records was changed again since (by the PC or by an import)."""
+        return any((self.record(c["store"], c["before"]["id"]) or {}).get("updated_at") != c["stamp"] for c in item["changes"])
+
+    def undo(self, uid):
+        log = self.get("undo_log", [])
+        item = next((x for x in log if x["id"] == uid), None)
+        if not item or item["done"]:
+            return None
+        if self.stale(item):
+            raise ValueError("it was changed since, so it can't be undone")
+        stamp = now_iso()
+        for c in item["changes"]:
+            self._save(c["store"], c["before"], stamp)
+        item["done"] = True
+        self.put("undo_log", log)
+        self.write_pc_file()
+        self.reload()
+        return item["msg"]
+
+    def write_pc_file(self):
+        """KhangJournal-from-PC.json: every record changed here that the phone doesn't have yet, as a backup the
+        phone's Restore… reads (the newest change wins there too). Removed when nothing is waiting."""
+        p = self.pc_path()
+        stores = {}
+        for store, rid in self.outbox():
+            r = self.record(store, rid)
+            if r:
+                stores.setdefault(store, []).append(r)
+        if not stores:
+            if p.exists():
+                p.unlink()
+            return 0
+        data = {"app": ib.APP, "schema": ib.SCHEMA, "device_id": "pc", "exported_at": now_iso(), "stores": stores}
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
+        return sum(len(v) for v in stores.values())
 
     def auto_import(self, ask_password):
         """Imports the iCloud backup when it changed since the last import. Returns a message, or None."""
@@ -148,10 +245,10 @@ class Data:
 
 
 # ---------- small widgets ----------
-def make_tree(parent, cols, widths, height=8, anchors=None):
+def make_tree(parent, cols, widths, height=8, anchors=None, select="browse"):
     """A Treeview with a scrollbar. cols: (id, heading) pairs."""
     frame = ttk.Frame(parent)
-    tree = ttk.Treeview(frame, columns=[c for c, _ in cols], show="headings", height=height, selectmode="browse")
+    tree = ttk.Treeview(frame, columns=[c for c, _ in cols], show="headings", height=height, selectmode=select)
     for (cid, head), w in zip(cols, widths):
         anchor = (anchors or {}).get(cid, "w")
         tree.heading(cid, text=head, anchor=anchor)
@@ -166,6 +263,32 @@ def make_tree(parent, cols, widths, height=8, anchors=None):
     tree.tag_configure("in", foreground=ACCENT)
     tree.tag_configure("muted", foreground=MUTED)
     return frame, tree
+
+
+def right_click(tree, items):
+    """A right-click menu on a Treeview. items(selection) -> [(label, command) or None for a line]; the row under
+    the mouse joins the selection first, as in Explorer."""
+    def show(ev):
+        row = tree.identify_row(ev.y)
+        if not row:
+            return
+        if row not in tree.selection():
+            tree.selection_set(row)
+        tree.focus(row)
+        menu = tk.Menu(tree, tearoff=0)
+        for it in items(tree.selection()):
+            if it is None:
+                menu.add_separator()
+            else:
+                label, cmd = it[0], it[1]
+                menu.add_command(label=label, command=cmd, state="normal" if cmd else "disabled")
+        menu.tk_popup(ev.x_root, ev.y_root)
+    tree.bind("<Button-3>", show)
+
+
+def copy_rows(widget, tree, rows):
+    widget.clipboard_clear()
+    widget.clipboard_append("\n".join("\t".join(str(v) for v in tree.item(r, "values")) for r in rows))
 
 
 class SearchBox(ttk.Frame):
@@ -205,8 +328,156 @@ def nav_row(parent, label_var, on_step, on_today=None, today_text="This month"):
     return row
 
 
+# ---------- Settings ----------
+class SettingsMixin:
+    def build_settings(self, f):
+        f.columnconfigure(0, weight=1)
+        f.columnconfigure(1, weight=1)
+        ph = ttk.LabelFrame(f, text="Phone backups", padding=10)
+        ph.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        ph.columnconfigure(1, weight=1)
+        ttk.Label(ph, text="Folder:").grid(row=0, column=0, sticky="w")
+        self.set_dir = tk.StringVar()
+        ttk.Label(ph, textvariable=self.set_dir).grid(row=0, column=1, sticky="w", padx=6)
+        ttk.Button(ph, text="Change…", command=self.change_dir).grid(row=0, column=2)
+        self.set_auto = tk.BooleanVar()
+        ttk.Checkbutton(ph, text="Import the phone's backup when this app opens", variable=self.set_auto,
+                        command=lambda: self.data.put("auto_import", self.set_auto.get())).grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.set_last = tk.StringVar()
+        ttk.Label(ph, textvariable=self.set_last, foreground=MUTED).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Button(ph, text="Import now", command=self.import_now).grid(row=2, column=2, pady=(6, 0))
+
+        out = ttk.LabelFrame(f, text="Changes for the phone", padding=10)
+        out.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(10, 0))
+        self.set_out = tk.StringVar()
+        ttk.Label(out, textvariable=self.set_out, justify="left", wraplength=470).pack(anchor="w")
+        ttk.Button(out, text="Open folder", command=lambda: os.startfile(self.data.data_dir) if self.data.data_dir.exists() else None).pack(anchor="e", pady=(8, 0))
+
+        wl = ttk.LabelFrame(f, text="Wallets", padding=10)
+        wl.grid(row=0, column=1, rowspan=2, sticky="nsew")
+        fr, self.wal_tree = make_tree(wl, [("name", "Wallet"), ("bal", "Balance"), ("n", "Entries")], [170, 120, 70], height=6,
+                                      anchors={"bal": "e", "n": "e"})
+        fr.pack(fill="both", expand=True)
+        self.wal_tree.bind("<<TreeviewSelect>>", lambda e: self.wal_state())
+        self.wal_merge = ttk.Button(wl, text="Merge into…", command=self.merge_dialog, state="disabled")
+        self.wal_merge.pack(anchor="e", pady=(6, 0))
+        ttk.Label(wl, foreground=MUTED, wraplength=380, justify="left",
+                  text="Merge moves a wallet's entries and starting balance into another wallet, then removes it. "
+                       "Like every change here, it goes to the phone through the file on the left.").pack(anchor="w", pady=(6, 0))
+        right_click(self.wal_tree, lambda sel: [("Merge into…", self.merge_dialog if len(self.wallets) > 1 else None)])
+
+        cs = ttk.LabelFrame(f, text="CSV export", padding=10)
+        cs.grid(row=2, column=0, sticky="nsew", padx=(0, 8), pady=(10, 0))
+        cs.columnconfigure(1, weight=1)
+        ttk.Label(cs, text="Folder:").grid(row=0, column=0, sticky="w")
+        self.set_csv = tk.StringVar()
+        ttk.Label(cs, textvariable=self.set_csv).grid(row=0, column=1, sticky="w", padx=6)
+        ttk.Button(cs, text="Change…", command=self.change_csv).grid(row=0, column=2)
+
+        ab = ttk.LabelFrame(f, text="About", padding=10)
+        ab.grid(row=2, column=1, sticky="nsew", pady=(10, 0))
+        self.set_about = tk.StringVar()
+        ttk.Label(ab, textvariable=self.set_about, justify="left").pack(anchor="w")
+
+    def show_settings(self):
+        d = self.data
+        self.set_dir.set(short_path(d.data_dir))
+        self.set_auto.set(bool(d.get("auto_import", True)))
+        last = d.get("last_import")
+        self.set_last.set(f"Last import: {last['at'].replace('T', ' ')} ({last['file']})" if last else "Nothing imported yet")
+        n = len(d.outbox())
+        self.set_out.set(
+            f"{n} change{'' if n == 1 else 's'} made here {'is' if n == 1 else 'are'} waiting in {PC_FILE}, in the folder above.\n"
+            f"On the phone: Settings → Restore… → {PC_FILE}. The newest change wins, so nothing newer on the phone is lost.\n"
+            "The waiting list clears by itself once a phone backup has them." if n else
+            "Nothing waiting: the phone has every change made here.\n"
+            f"When you delete, undo or merge something here, it's saved in {PC_FILE} for the phone to restore.")
+        self.csv_dir = d.get("csv_dir") or str(Path.home() / "Documents")
+        self.set_csv.set(short_path(self.csv_dir))
+        info = d.info or {}
+        c = info.get("counts", {})
+        self.set_about.set(f"{APP_NAME} for Windows {VERSION}\nDatabase: {short_path(d.db_path, 52)}\n"
+                           f"{c.get('entries', 0)} entries · {c.get('habits', 0)} habits · {c.get('moods', 0)} check-ins\n"
+                           f"Main currency: {info.get('currency', '–')} (set on the phone)")
+        self.wallets = d.engine.wallets() if d.info else []
+        t = self.wal_tree
+        t.delete(*t.get_children())
+        for w in self.wallets:
+            t.insert("", "end", iid=w["id"], tags=("over",) if w["balance"] < 0 else (),
+                     values=(w["name"] + ("  (default)" if w["isDefault"] else ""), fmt(w["balance"], self.cur), w["entries"]))
+        self.wal_state()
+
+    def wal_state(self):
+        ok = bool(self.wal_tree.selection()) and len(self.wallets) > 1
+        self.wal_merge.configure(state="normal" if ok else "disabled")
+
+    def change_dir(self):
+        d = filedialog.askdirectory(parent=self.root, title="Folder with the phone's backup", initialdir=self.data.data_dir)
+        if d:
+            self.data.data_dir = Path(d)
+            self.data.put("data_dir", d)
+            self.data.write_pc_file()
+            self.show_settings()
+
+    def change_csv(self):
+        d = filedialog.askdirectory(parent=self.root, title="Save CSV files in…", initialdir=self.csv_dir)
+        if d:
+            self.data.put("csv_dir", d)
+            self.show_settings()
+
+    def import_now(self):
+        p = self.data.backup_path()
+        if not p.exists():
+            messagebox.showinfo(APP_NAME, f"There's no {BACKUP_NAME} in {self.data.data_dir} yet.", parent=self.root)
+            return
+        try:
+            self.refresh(self.data.import_file(p, self.ask_password))
+        except (ValueError, OSError, KeyError, json.JSONDecodeError) as err:
+            messagebox.showerror(APP_NAME, f"Couldn't import {p.name}: {err}", parent=self.root)
+
+    def merge_dialog(self):
+        sel = self.wal_tree.selection()
+        if not sel or len(self.wallets) < 2:
+            return
+        src = next(w for w in self.wallets if w["id"] == sel[0])
+        others = [w for w in self.wallets if w["id"] != src["id"]]
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Merge wallet")
+        dlg.transient(self.root)
+        dlg.resizable(False, False)
+        body = ttk.Frame(dlg, padding=14)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"Merge {src['name']} ({fmt(src['balance'], self.cur)}, {src['entries']} entries) into:").grid(row=0, column=0, columnspan=3, sticky="w")
+        pick = ttk.Combobox(body, state="readonly", width=30, values=[w["name"] for w in others])
+        default = next((i for i, w in enumerate(others) if w["isDefault"]), 0)
+        pick.current(default)
+        pick.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(body, foreground=MUTED, wraplength=380, justify="left",
+                  text=f"Its entries and starting balance move over, transfers between the two are removed, then "
+                       f"{src['name']} is deleted. Undo in Recent changes (Entries tab).").grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+
+        def go():
+            to = others[pick.current()]
+            try:
+                changes = self.data.engine.merge_wallet(src["id"], to["id"])
+            except Exception as err:  # the JS says why
+                messagebox.showerror(APP_NAME, str(err), parent=dlg)
+                return
+            dlg.destroy()
+            self.after_change(self.data.change(f"Merged wallet {src['name']} into {to['name']}", changes))
+        row = ttk.Frame(body)
+        row.grid(row=3, column=0, columnspan=3, sticky="e", pady=(14, 0))
+        ttk.Button(row, text="Merge", command=go).pack(side="left", padx=(0, 6))
+        ttk.Button(row, text="Cancel", command=dlg.destroy).pack(side="left")
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        dlg.grab_set()
+        self.merge_dlg = dlg  # for the self-test
+        self.merge_go = go
+        self.merge_pick = pick
+
+
 # ---------- the window ----------
-class App:
+class App(SettingsMixin):
     def __init__(self, root, data):
         self.root, self.data = root, data
         root.title(f"{APP_NAME} {VERSION}")
@@ -218,12 +489,13 @@ class App:
         self.year_h = self.year_m = date.today().year
         self.habit_sel = None  # None = all habits
 
+        ttk.Style(root).configure("TNotebook.Tab", font=("Segoe UI", 11), padding=(14, 5))
         outer = ttk.Frame(root, padding=10)
         outer.pack(fill="both", expand=True)
         self.nb = ttk.Notebook(outer)
         self.nb.pack(fill="both", expand=True)
         self.tabs = {}
-        for name in ("Money", "Entries", "Habits", "Mood"):
+        for name in ("Money", "Entries", "Habits", "Mood", "Settings"):
             f = ttk.Frame(self.nb, padding=10)
             self.nb.add(f, text=name)
             self.tabs[name] = f
@@ -231,15 +503,21 @@ class App:
         self.build_entries(self.tabs["Entries"])
         self.build_habits(self.tabs["Habits"])
         self.build_mood(self.tabs["Mood"])
+        self.build_settings(self.tabs["Settings"])
 
         # Bottom row: what's loaded on the left; the buttons bottom-right with Close right-most.
         bottom = ttk.Frame(outer)
         bottom.pack(fill="x", pady=(10, 0))
         self.status = tk.StringVar()
-        ttk.Label(bottom, textvariable=self.status, foreground=MUTED).pack(side="left", fill="x", expand=True)
+        # Undo shows for a while after a change (Ctrl+Z works any time; Recent changes keeps the rest).
+        self.undo_btn = ttk.Button(bottom, text="Undo", command=self.undo_last)
+        # The buttons first, so a long status line never pushes them off.
         ttk.Button(bottom, text="Close", command=root.destroy).pack(side="right")
         ttk.Button(bottom, text="Export CSV…", command=self.export_csv).pack(side="right", padx=(0, 6))
         ttk.Button(bottom, text="Import backup…", command=self.import_dialog).pack(side="right", padx=(0, 6))
+        self.status_lab = ttk.Label(bottom, textvariable=self.status, foreground=MUTED)
+        self.status_lab.pack(side="left", fill="x", expand=True)
+        root.bind_all("<Control-z>", lambda e: None if isinstance(e.widget, (tk.Entry, ttk.Entry)) else self.undo_last())
 
     # ----- loading -----
     def ask_password(self, name):
@@ -250,7 +528,8 @@ class App:
         msg = None
         try:
             self.data.reload()
-            msg = self.data.auto_import(self.ask_password)
+            if self.data.get("auto_import", True):
+                msg = self.data.auto_import(self.ask_password)
         except (ValueError, OSError, KeyError, json.JSONDecodeError) as err:
             messagebox.showwarning(APP_NAME, f"Couldn't import {BACKUP_NAME}: {err}", parent=self.root)
         self.refresh(msg)
@@ -289,6 +568,45 @@ class App:
         self.show_entries()
         self.show_habits()
         self.show_mood()
+        self.show_recent()
+        self.show_settings()
+
+    # ----- changes made on the PC -----
+    def after_change(self, item):
+        """Redraw, say what happened, and offer Undo for a while."""
+        n = len(self.data.outbox())
+        self.refresh(f"{item['msg']} · the phone gets it from {PC_FILE}" if n else item["msg"])
+        self.undo_btn.pack(side="left", padx=(0, 8), before=self.status_lab)
+        if getattr(self, "_undo_timer", None):
+            self.root.after_cancel(self._undo_timer)
+        self._undo_timer = self.root.after(12000, self.undo_btn.pack_forget)
+
+    def do_undo(self, uid):
+        try:
+            msg = self.data.undo(uid)
+        except ValueError as err:
+            messagebox.showinfo(APP_NAME, f"Can't undo: {err}", parent=self.root)
+            self.show_recent()
+            return
+        self.undo_btn.pack_forget()
+        if msg:
+            self.refresh(f"Undone: {msg}")
+
+    def undo_last(self):
+        item = next((x for x in self.data.get("undo_log", []) if not x["done"]), None)
+        if item:
+            self.do_undo(item["id"])
+
+    def delete_entries(self, ids):
+        recs = [r for r in (self.data.record("entries", i) for i in ids) if r and not r.get("deleted")]
+        if not recs:
+            return
+        if len(recs) == 1:
+            r = recs[0]
+            msg = f"Deleted {r.get('note') or r.get('kind', 'entry')} {fmt(r['amount'], r['currency'])} ({r['date']})"
+        else:
+            msg = f"Deleted {len(recs)} entries"
+        self.after_change(self.data.change(msg, {"entries": [{**r, "deleted": True} for r in recs]}))
 
     # ---------- Money ----------
     def build_money(self, f):
@@ -348,6 +666,10 @@ class App:
         fr, self.top_tree = make_tree(tn, [("note", "Note"), ("n", "Times"), ("total", "Total")], [150, 50, 90], height=8,
                                       anchors={"n": "e", "total": "e"})
         fr.pack(fill="both", expand=True)
+        right_click(self.bud_tree, lambda sel: [("Show these entries", lambda: self.goto_entries(
+            self.month, self.bud_tree.item(sel[0], "values")[0]))])
+        right_click(self.top_tree, lambda sel: [("Show these entries", lambda: self.goto_entries(
+            self.month, self.top_tree.item(sel[0], "values")[0])), ("Copy", lambda: copy_rows(self.root, self.top_tree, sel))])
 
     def step_month(self, d):
         self.month = add_months(self.month, d)
@@ -483,14 +805,85 @@ class App:
         self.ent_kind.set("All")
         self.ent_kind.pack(side="left", padx=(6, 0))
         self.ent_kind.bind("<<ComboboxSelected>>", lambda e: self.show_entries())
-        fr, self.ent_tree = make_tree(f, [("date", "Date"), ("kind", "Type"), ("cat", "Category"), ("note", "Note"),
-                                          ("amount", "Amount"), ("value", "In main currency"), ("wallet", "Wallet")],
-                                      [110, 80, 120, 300, 120, 130, 120], height=20,
-                                      anchors={"amount": "e", "value": "e"})
-        fr.pack(fill="both", expand=True, pady=(8, 0))
+        body = ttk.Frame(f)
+        body.pack(fill="both", expand=True, pady=(8, 0))
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        fr, self.ent_tree = make_tree(body, [("date", "Date"), ("kind", "Type"), ("cat", "Category"), ("note", "Note"),
+                                             ("amount", "Amount"), ("value", "In main currency"), ("wallet", "Wallet")],
+                                      [95, 70, 110, 220, 110, 120, 90], height=20,
+                                      anchors={"amount": "e", "value": "e"}, select="extended")
+        fr.grid(row=0, column=0, sticky="nsew")
+        t = self.ent_tree
+        t.bind("<Delete>", lambda e: self.delete_entries(t.selection()))
+        right_click(t, self.entry_menu)
+        # Recent changes: what was changed here, newest first, each with its own Undo.
+        rc = ttk.LabelFrame(body, text="Recent changes", padding=6)
+        rc.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        rc.rowconfigure(0, weight=1)
+        rc.columnconfigure(0, weight=1)
+        fr, self.rec_tree = make_tree(rc, [("what", "What"), ("when", "When")], [190, 95], height=18)
+        fr.grid(row=0, column=0, sticky="nsew")
+        self.rec_tree.tag_configure("done", foreground=MUTED)
+        self.rec_undo = ttk.Button(rc, text="Undo", command=self.undo_selected, state="disabled")
+        self.rec_undo.grid(row=1, column=0, sticky="e", pady=(6, 0))
+        self.rec_tree.bind("<<TreeviewSelect>>", lambda e: self.rec_state())
+        self.rec_tree.bind("<Double-1>", lambda e: self.undo_selected())
+        right_click(self.rec_tree, lambda sel: [("Undo", self.undo_selected if self.rec_can_undo() else None)])
         self.ent_sum = tk.StringVar()
         ttk.Label(f, textvariable=self.ent_sum).pack(anchor="w", pady=(6, 0))
         self.all_entries = []
+
+    def entry_menu(self, sel):
+        e = next((x for x in self.all_entries if x["id"] == sel[0]), None) if sel else None
+        if not e:
+            return []
+        n = len(sel)
+        return [("Delete" if n == 1 else f"Delete {n} entries", lambda: self.delete_entries(sel)),
+                ("Copy" if n == 1 else f"Copy {n} rows", lambda: copy_rows(self.root, self.ent_tree, sel)),
+                None,
+                (f"Show {month_label(e['date'][:7])} in Money", lambda: self.goto_money(e["date"][:7])),
+                (f"Only {e['category']}", (lambda: self.goto_entries(None, e["category"])) if e["category"] else None),
+                (f"Only \"{e['note'][:30]}\"", (lambda: self.goto_entries(None, e["note"])) if e["note"] else None)]
+
+    def goto_money(self, month):
+        self.month = month
+        self.show_money()
+        self.nb.select(self.tabs["Money"])
+
+    def goto_entries(self, month, query):
+        """Entries, filtered to a month (None = all) and a search."""
+        self.show_entries()
+        label = month_label(month) if month else "All months"
+        self.ent_month.set(label if label in self.ent_month["values"] else "All months")
+        self.ent_kind.set("All")
+        self.search.var.set(query or "")
+        self.show_entries()
+        self.nb.select(self.tabs["Entries"])
+
+    def show_recent(self):
+        t = self.rec_tree
+        t.delete(*t.get_children())
+        for x in self.data.get("undo_log", []):
+            state = "undone" if x["done"] else "changed since" if self.data.stale(x) else ""
+            when = x["at"][5:].replace("T", " ")
+            t.insert("", "end", iid=x["id"], tags=("done",) if state else (),
+                     values=(x["msg"] + (f"  ({state})" if state else ""), when))
+        self.rec_state()
+
+    def rec_can_undo(self):
+        sel = self.rec_tree.selection()
+        if not sel:
+            return False
+        x = next((x for x in self.data.get("undo_log", []) if x["id"] == sel[0]), None)
+        return bool(x and not x["done"] and not self.data.stale(x))
+
+    def rec_state(self):
+        self.rec_undo.configure(state="normal" if self.rec_can_undo() else "disabled")
+
+    def undo_selected(self):
+        if self.rec_can_undo():
+            self.do_undo(self.rec_tree.selection()[0])
 
     def show_entries(self):
         if not self.data.info:
@@ -516,7 +909,7 @@ class App:
         for e in rows[:5000]:
             tr = e["kind"] == "transfer"
             note = e["note"] + (f"  → {e['toWallet']}" if tr else "") + ("  🔁" if e["repeat"] else "")
-            t.insert("", "end", tags=("in",) if e["kind"] == "income" else ("muted",) if e["kind"] in ("transfer", "goal") else (),
+            t.insert("", "end", iid=e["id"], tags=("in",) if e["kind"] == "income" else ("muted",) if e["kind"] in ("transfer", "goal") else (),
                      values=(e["date"], e["kind"], e["category"], note,
                              ("+" if e["kind"] == "income" else "") + fmt(e["amount"], e["currency"]),
                              "" if tr or e["currency"] == c else fmt(e["value"], c), e["wallet"]))
@@ -720,8 +1113,10 @@ class App:
         self.mood_search = SearchBox(bar, self.show_checkins, width=28)
         self.mood_search.pack(side="left", padx=(6, 0))
         fr, self.chk_tree = make_tree(ck, [("date", "Date"), ("time", "Time"), ("mood", "Mood"), ("tags", "Tags")],
-                                      [120, 60, 90, 260], height=8)
+                                      [120, 60, 90, 260], height=8, select="extended")
         fr.pack(fill="both", expand=True, pady=(6, 0))
+        right_click(self.chk_tree, lambda sel: [("Copy" if len(sel) == 1 else f"Copy {len(sel)} rows",
+                                                 lambda: copy_rows(self.root, self.chk_tree, sel))])
 
     def step_mood_year(self, d):
         self.year_m += d
@@ -876,6 +1271,23 @@ def selftest(app, out):
     for tab in app.tabs.values():
         app.nb.select(tab)
         app.root.update()
+    # Changes on the PC: delete two entries, undo, merge a wallet, undo; each one reaches the phone's file.
+    app.goto_entries(None, "")
+    ids = app.ent_tree.get_children()[:2]
+    n0 = app.data.info["counts"]["entries"]
+    app.delete_entries(ids)
+    sent = json.loads(app.data.pc_path().read_text(encoding="utf-8"))
+    lines.append(f"delete 2: {n0} -> {app.data.info['counts']['entries']} entries, {PC_FILE} has {len(sent['stores']['entries'])} records")
+    app.undo_last()
+    lines.append(f"undo: {app.data.info['counts']['entries']} entries, recent: {app.rec_tree.item(app.rec_tree.get_children()[0], 'values')[0]}")
+    if len(app.wallets) > 1:
+        src = next(w for w in app.wallets if not w["isDefault"])
+        app.wal_tree.selection_set(src["id"])
+        app.merge_dialog()
+        app.merge_go()
+        lines.append(f"merge {src['name']}: wallets now {', '.join(w['name'] for w in app.wallets)}")
+        app.undo_last()
+        lines.append(f"undo merge: wallets {', '.join(w['name'] for w in app.wallets)}")
     files = app.export_csv(str(Path(out).resolve().parent))
     lines.append("csv: " + ", ".join(f"{f.name} ({sum(1 for _ in open(f, encoding='utf-8-sig'))} lines)" for f in files))
     Path(out).write_text("\n".join(lines) + "\nOK\n", encoding="utf-8")
@@ -891,7 +1303,7 @@ def main(argv=None):
         except Exception:
             pass
     root = tk.Tk()
-    data = Data(a["db"] or default_db(), a["data"] or ib.BACKUP_DIR)
+    data = Data(a["db"] or default_db(), a["data"])  # no --data-dir: the folder from Settings, else iCloud
     app = App(root, data)
     if a["selftest"]:
         try:

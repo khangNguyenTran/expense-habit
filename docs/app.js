@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1149,7 +1149,7 @@ function renderSettings() {
       <div class="row"><span>Last backup</span><b>${S.lastBackup ? new Date(S.lastBackup).toLocaleString("en-GB") : "never"}</b></div>
       <p class="small muted">One file, <b>${BACKUP_NAME}</b>, holds everything. Back up, then save it to
         iCloud Drive → KhangJournal → Data and choose <b>Replace</b> if asked.
-        Restore only adds what's missing; it never erases anything.</p>
+        Restore keeps the newest version of everything: it adds what's missing and never loses a newer change. To bring in what you deleted or merged on the PC, restore <b>KhangJournal-from-PC.json</b>.</p>
       <div style="display:flex;gap:8px"><button class="btn" data-action="backup" style="flex:1">Backup…</button>
         <button class="btn plain" data-action="restore" style="flex:1">Restore…</button></div>
       <div class="row tap" data-action="backup-pw" style="margin-top:12px"><span>🔐 Password</span><span class="muted">${S.backupPw ? "On ›" : "Off ›"}</span></div>

@@ -16,12 +16,13 @@
   // The phone's state, rebuilt from the database records.
   function load(stores) {
     const st = stores;
-    const settings = { currency: "VND", ...(live(st.settings || []).find((s) => s.id === "settings") || {}) };
+    const raw = live(st.settings || []).find((s) => s.id === "settings") || null;
+    const settings = { currency: "VND", ...(raw || {}) };
     settings.fx = settings.fx || M.table(settings.rate);
     settings.targets = settings.targets || { need: 50, want: 30, save: 20 };
     const all = (k) => st[k] || [];
     S = {
-      settings, cur: settings.currency, fx: settings.fx,
+      settings, raw, cur: settings.currency, fx: settings.fx,
       entries: all("entries"), categories: all("categories"), budgets: all("budgets"),
       habits: all("habits"), moods: all("moods"), wallets: all("wallets"), goals: all("goals"), debts: all("debts"),
       logs: new Map(all("habitlogs").map((l) => [l.id, l])),
@@ -188,7 +189,36 @@
     return { money, days };
   }
 
-  const api = { load, money, entries, balances, habits, mood, csv };
+  // Settings tab: every wallet with its balance (main currency) and how many entries use it.
+  function wallets() {
+    const bal = M.walletBalances(S.wallets, S.entries, S.fx, defaultWallet());
+    const def = defaultWallet();
+    return live(S.wallets).sort(byOrder).map((w) => ({ id: w.id, name: w.name, isDefault: w.id === def,
+      balance: M.convert(bal.get(w.id) || 0, w.currency, S.cur, S.fx),
+      entries: live(S.entries).filter((e) => (e.walletId || def) === w.id || e.toWalletId === w.id).length }));
+  }
+
+  // One wallet into another, like the phone's Cash + Bank merge: its entries move over, transfers between the
+  // two disappear (they'd be from a wallet to itself), its starting balance adds up, then it's deleted.
+  // Returns the records to write; the caller stamps them.
+  function mergeWallet(fromId, toId) {
+    const from = live(S.wallets).find((w) => w.id === fromId), to = live(S.wallets).find((w) => w.id === toId);
+    if (!from || !to || fromId === toId) throw new Error("Pick two different wallets");
+    const def = defaultWallet(), out = { entries: [], wallets: [], settings: [] };
+    for (const e of live(S.entries)) {
+      const w = (e.walletId || def) === fromId ? toId : e.walletId;
+      const tw = e.toWalletId === fromId ? toId : e.toWalletId;
+      if (e.kind === "transfer" && (w || def) === tw) out.entries.push({ ...e, deleted: true });
+      else if (w !== e.walletId || tw !== e.toWalletId) out.entries.push({ ...e, walletId: w, toWalletId: tw });
+    }
+    const opening = (to.opening || 0) + M.convert(from.opening || 0, from.currency, to.currency, S.fx);
+    out.wallets.push({ ...to, opening: Math.round(opening * 100) / 100 }, { ...from, deleted: true });
+    // the settings record exactly as stored, with only the default wallet changed
+    if (S.raw && def === fromId) out.settings.push({ ...S.raw, defaultWallet: toId });
+    return out;
+  }
+
+  const api = { load, money, entries, balances, habits, mood, csv, wallets, mergeWallet };
   // One door for Python: kjCall("money", '["2026-12","2026-12-07"]') -> JSON text.
   root.KJ = api;
   root.kjCall = (name, argsJson) => JSON.stringify(api[name](...JSON.parse(argsJson)));

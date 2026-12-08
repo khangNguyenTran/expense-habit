@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE whenever any file below changes, so phones pick up the new version.
-const CACHE = "kj-0.6.2";
+const CACHE = "kj-0.6.3";
 const FILES = [
   "./", "index.html", "app.css", "app.js", "merge.js", "parse.js", "money.js", "habits.js", "mood.js", "defaults.js", "smart.js", "vault.js", "db.js",
   "manifest.webmanifest",
