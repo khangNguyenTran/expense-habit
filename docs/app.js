@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.6.3";
+const VERSION = "0.6.4";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -994,6 +994,12 @@ const refreshDay = () => { if (S.daySheet && $("#sheet").open) openDaySheet(S.da
 // ---------- Mood ----------
 const liveMoods = () => [...S.moods.values()].filter((m) => !m.deleted);
 const moodTags = () => S.settings.moodTags || Defaults.moodTags();
+// Tags under their headings (Bad, Neutral, Good); chip(tag) draws one tag. Empty groups are left out.
+const GROUP_HEAD = { bad: "😞 Bad", neutral: "😐 Neutral", good: "🙂 Good" };
+const groupedTags = (chip) => Defaults.TAG_GROUPS.map((g) => {
+  const ts = moodTags().filter((t) => Defaults.tagGroup(t) === g);
+  return ts.length ? `<div class="taggroup"><div class="small muted">${GROUP_HEAD[g]}</div><div class="chips wrap">${ts.map(chip).join("")}</div></div>` : "";
+}).join("");
 const tagLabels = (ids) => (ids || []).map((id) => moodTags().find((t) => t.id === id)?.label).filter(Boolean).join(", ");
 
 async function addMood(level, date) {
@@ -1015,7 +1021,7 @@ function moodCard() {
       `<button class="link" data-action="edit-mood" data-id="${m.id}">${Mood.FACES[m.level - 1]} ${m.time}</button>`).join(" · ")}
       ${todays.length > 1 ? ` · average ${Mood.NAMES[Math.round(avg) - 1]}` : ""}</div>` : ""}
     ${last && !last.deleted && last.date === t ? `<div class="small muted" style="margin-top:10px">What's going on? (optional)</div>
-      <div class="chips wrap">${moodTags().map((tg) => `<button class="chip ${last.tags.includes(tg.id) ? "on" : ""}" data-action="mood-tag" data-id="${last.id}" data-tag="${tg.id}">${esc(tg.label)}</button>`).join("")}</div>` : ""}`;
+      ${groupedTags((tg) => `<button class="chip ${last.tags.includes(tg.id) ? "on" : ""}" data-action="mood-tag" data-id="${esc(last.id)}" data-tag="${esc(tg.id)}">${esc(tg.label)}</button>`)}` : ""}`;
 }
 
 function renderMood() {
@@ -1059,7 +1065,7 @@ function openMoodSheet(id) {
   sheet(`<h3>${dayLabel(m.date, true)}${m.time ? " · " + m.time : ""}</h3>
     <div class="facebtns pick">${Mood.FACES.map((f, i) => `<label><input type="radio" name="level" value="${i + 1}" ${m.level === i + 1 ? "checked" : ""} hidden>
       <span>${f}</span><small>${Mood.NAMES[i]}</small></label>`).join("")}</div>
-    <div class="chips wrap" style="margin:12px 0">${moodTags().map((tg) => `<label class="chip"><input type="checkbox" name="tag" value="${tg.id}" ${m.tags.includes(tg.id) ? "checked" : ""} hidden><span>${esc(tg.label)}</span></label>`).join("")}</div>
+    <div style="margin:12px 0">${groupedTags((tg) => `<label class="chip"><input type="checkbox" name="tag" value="${esc(tg.id)}" ${m.tags.includes(tg.id) ? "checked" : ""} hidden><span>${esc(tg.label)}</span></label>`)}</div>
     ${actions(`<button type="button" class="btn danger" data-action="mood-del" data-id="${id}">Delete</button>`)}`,
   async (fd) => {
     await save("moods", [{ ...m, level: Number(fd.get("level")), tags: fd.getAll("tag") }]);
@@ -1068,12 +1074,19 @@ function openMoodSheet(id) {
 
 function openTagsSheet() {
   sheet(`<h3>Mood tags</h3>
-    <label class="field"><span>One tag per line</span><textarea name="tags" rows="10" style="min-height:220px">${esc(moodTags().map((t) => t.label).join("\n"))}</textarea></label>
-    <p class="small muted">Removing a tag keeps your old check-ins; it just isn't offered any more.</p>${actions()}`,
+    ${Defaults.TAG_GROUPS.map((g) => `<label class="field"><span>${GROUP_HEAD[g]}: one tag per line</span>
+      <textarea name="tags-${g}" rows="5" style="min-height:120px">${esc(moodTags().filter((t) => Defaults.tagGroup(t) === g).map((t) => t.label).join("\n"))}</textarea></label>`).join("")}
+    <p class="small muted">Move a line to another box to change its group. Removing a tag keeps your old check-ins; it just isn't offered any more.</p>${actions()}`,
   async (fd) => {
-    const old = moodTags();
-    const labels = [...new Set(String(fd.get("tags")).split("\n").map((s) => s.trim()).filter(Boolean))];
-    const tags = labels.map((label) => old.find((t) => t.label.toLowerCase() === label.toLowerCase()) || { id: uuid(), label });
+    const old = moodTags(), seen = new Set(), tags = [];
+    for (const group of Defaults.TAG_GROUPS) {
+      for (const label of String(fd.get("tags-" + group)).split("\n").map((s) => s.trim()).filter(Boolean)) {
+        if (seen.has(label.toLowerCase())) continue;
+        seen.add(label.toLowerCase());
+        const t = old.find((x) => x.label.toLowerCase() === label.toLowerCase());
+        tags.push({ id: t ? t.id : uuid(), label, group });
+      }
+    }
     await saveSettings({ moodTags: tags });
   });
 }

@@ -105,3 +105,12 @@ test("password backup: round trip, wrong password refused", async () => {
   assert.deepStrictEqual(await Vault.unlock(JSON.parse(JSON.stringify(locked)), "correct horse 123"), data);
   await assert.rejects(() => Vault.unlock(locked, "wrong"), /Wrong password/);
 });
+
+test("mood tags come in Bad / Neutral / Good; tags saved before groups get one", () => {
+  const D = require("../docs/defaults.js");
+  const groups = Object.fromEntries(D.TAG_GROUPS.map((g) => [g, D.moodTags().filter((t) => t.group === g).map((t) => t.label)]));
+  assert.ok(groups.bad.includes("Stressed") && groups.good.includes("Exercise") && groups.neutral.includes("Rain"));
+  assert.strictEqual(D.tagGroup({ id: "slept-badly", label: "Slept badly" }), "bad");
+  assert.strictEqual(D.tagGroup({ id: "x1", label: "Coffee" }), "neutral");
+  assert.strictEqual(D.tagGroup({ id: "x1", label: "Coffee", group: "good" }), "good");
+});

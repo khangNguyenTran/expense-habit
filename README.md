@@ -3,7 +3,7 @@
 A personal journal app: expenses, habits and mood. You log on an iPhone (it's an offline web app) and view reports on a Windows PC.
 Your data lives only on your devices and in your own iCloud. This repo and the website hold code only.
 
-Status: phone **0.6.3**: Money (budgets, limits, goals, who owes whom, month in review), Habits (incl. number habits), Mood, password backups. Windows app **0.2.0**: reports, delete and undo, wallet merge. See [PLAN.md](PLAN.md) and [DESIGN.md](DESIGN.md).
+Status: phone **0.6.4**: Money (budgets, limits, goals, who owes whom, month in review), Habits (incl. number habits), Mood, password backups. Windows app **0.2.0**: reports, delete and undo, wallet merge. See [PLAN.md](PLAN.md) and [DESIGN.md](DESIGN.md).
 
 - **Phone app:** https://khangnguyentran.github.io/expense-habit/. Open it in Safari, then tap Share → Add to Home Screen.
 - **Backup:** in the app, tap Backup… → Save to Files → iCloud Drive → KhangJournal → Data.

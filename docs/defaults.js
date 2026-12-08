@@ -171,16 +171,25 @@
     timeOfDay: "afternoon", start, order: 0, archived: false,
   });
 
-  const MOOD_TAGS = ["Slept well", "Slept badly", "Family", "Friends", "Partner", "Productive", "Stressed",
-    "Overtime", "Exercise", "Sick", "Went out", "Stayed home", "Rain"];
-  const moodTags = () => MOOD_TAGS.map((label) => ({ id: label.toLowerCase().replace(/\s+/g, "-"), label }));
+  // Mood tags come in three groups, shown under their own headings after you pick a face.
+  const TAG_GROUPS = ["bad", "neutral", "good"];
+  const MOOD_TAGS = {
+    bad: ["Slept badly", "Stressed", "Overtime", "Sick"],
+    neutral: ["Family", "Partner", "Stayed home", "Rain"],
+    good: ["Slept well", "Friends", "Productive", "Exercise", "Went out"],
+  };
+  const tagId = (label) => label.toLowerCase().replace(/\s+/g, "-");
+  const moodTags = () => TAG_GROUPS.flatMap((group) => MOOD_TAGS[group].map((label) => ({ id: tagId(label), label, group })));
+  // Tags saved before groups existed: the starter ones keep their group, your own start as neutral.
+  const tagGroup = (t) => (TAG_GROUPS.includes(t.group) ? t.group
+    : TAG_GROUPS.find((g) => MOOD_TAGS[g].some((l) => tagId(l) === t.id)) || "neutral");
 
   // One wallet for everything, in the currency picked on first open (its id stays "cash" for older data).
   const starterWallets = (currency) => [
     { id: "cash", emoji: "👛", name: "Wallet", currency, opening: 0, order: 0 },
   ];
 
-  const api = { starterCategories, starterHabit, moodTags, starterWallets, keywordUpdates, KEYWORDS_VERSION };
+  const api = { starterCategories, starterHabit, moodTags, tagGroup, TAG_GROUPS, starterWallets, keywordUpdates, KEYWORDS_VERSION };
   if (typeof module !== "undefined") module.exports = api;
   else root.Defaults = api;
 })(this);

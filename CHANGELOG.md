@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.4 — 2026-12-08
+- **Mood tags are grouped:** after you tap a face, the suggestions show under 😞 Bad (Slept badly, Stressed, Overtime, Sick), 😐 Neutral (Family, Partner, Stayed home, Rain) and 🙂 Good (Slept well, Friends, Productive, Exercise, Went out). Editing a check-in shows them the same way.
+- Settings → Mood tags has one box per group; move a line to another box to change its group. Tags you added yourself before this start in Neutral.
+
 ## Windows app 0.2.0 — 2026-12-08
 - **Tab labels are bigger** (11 pt), and there's a new **Settings** tab.
 - **Delete entries on the PC:** select one or several rows in Entries (Shift / Ctrl + click), then press Delete or right-click → Delete.
