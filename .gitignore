@@ -13,3 +13,8 @@ versions/
 __pycache__/
 *.spec
 dist/
+
+# Notes kept on this PC only
+README.md
+PLAN.md
+CHANGELOG.md
