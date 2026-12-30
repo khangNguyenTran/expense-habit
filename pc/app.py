@@ -24,7 +24,7 @@ import engine  # noqa: E402
 import import_backup as ib  # noqa: E402
 
 APP_NAME = "KhangJournal"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 BACKUP_NAME = "KhangJournal-backup.json"
 PC_FILE = "KhangJournal-from-PC.json"  # changes made on the PC, for the phone to restore
 ICON = str(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "khangjournal.ico")

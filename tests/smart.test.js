@@ -114,3 +114,15 @@ test("mood tags come in Bad / Neutral / Good; tags saved before groups get one",
   assert.strictEqual(D.tagGroup({ id: "x1", label: "Coffee" }), "neutral");
   assert.strictEqual(D.tagGroup({ id: "x1", label: "Coffee", group: "good" }), "good");
 });
+
+test("new starter tags are added once to a saved list, without duplicates", () => {
+  const D = require("../docs/defaults.js");
+  const g = (l) => D.moodTags().find((t) => t.label === l).group;
+  assert.deepStrictEqual(["Got gift", "Relaxed"].map(g), ["good", "good"]);
+  assert.deepStrictEqual(["Uncomfortable conversation", "Frustrated", "Annoyed", "Burned out"].map(g), ["bad", "bad", "bad", "bad"]);
+  const saved = [{ id: "x1", label: "Coffee", group: "neutral" }, { id: "x2", label: "relaxed", group: "neutral" }];
+  const upd = D.tagUpdates(saved);
+  assert.deepStrictEqual(upd.slice(0, 2), saved);
+  assert.deepStrictEqual(upd.slice(2).map((t) => t.label), ["Uncomfortable conversation", "Frustrated", "Annoyed", "Burned out", "Got gift"]);
+  assert.strictEqual(D.tagUpdates(upd), null);
+});

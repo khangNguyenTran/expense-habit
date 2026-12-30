@@ -174,22 +174,32 @@
   // Mood tags come in three groups, shown under their own headings after you pick a face.
   const TAG_GROUPS = ["bad", "neutral", "good"];
   const MOOD_TAGS = {
-    bad: ["Slept badly", "Stressed", "Overtime", "Sick"],
+    bad: ["Slept badly", "Stressed", "Overtime", "Sick", "Uncomfortable conversation", "Frustrated", "Annoyed", "Burned out"],
     neutral: ["Family", "Partner", "Stayed home", "Rain"],
-    good: ["Slept well", "Friends", "Productive", "Exercise", "Went out"],
+    good: ["Slept well", "Friends", "Productive", "Exercise", "Went out", "Got gift", "Relaxed"],
   };
+  // Starter tags added after people may have saved their own list; tagUpdates adds them once.
+  const TAGS_VERSION = 2;
+  const ADDED_TAGS = ["Uncomfortable conversation", "Frustrated", "Annoyed", "Burned out", "Got gift", "Relaxed"];
   const tagId = (label) => label.toLowerCase().replace(/\s+/g, "-");
   const moodTags = () => TAG_GROUPS.flatMap((group) => MOOD_TAGS[group].map((label) => ({ id: tagId(label), label, group })));
   // Tags saved before groups existed: the starter ones keep their group, your own start as neutral.
   const tagGroup = (t) => (TAG_GROUPS.includes(t.group) ? t.group
     : TAG_GROUPS.find((g) => MOOD_TAGS[g].some((l) => tagId(l) === t.id)) || "neutral");
 
+  // A saved tag list with the newer starter tags put on the end (same label = already there); null if nothing to add.
+  function tagUpdates(saved) {
+    const have = new Set(saved.map((t) => t.label.toLowerCase()));
+    const add = moodTags().filter((t) => ADDED_TAGS.includes(t.label) && !have.has(t.label.toLowerCase()));
+    return add.length ? [...saved, ...add] : null;
+  }
+
   // One wallet for everything, in the currency picked on first open (its id stays "cash" for older data).
   const starterWallets = (currency) => [
     { id: "cash", emoji: "👛", name: "Wallet", currency, opening: 0, order: 0 },
   ];
 
-  const api = { starterCategories, starterHabit, moodTags, tagGroup, TAG_GROUPS, starterWallets, keywordUpdates, KEYWORDS_VERSION };
+  const api = { starterCategories, starterHabit, moodTags, tagGroup, tagUpdates, TAGS_VERSION, TAG_GROUPS, starterWallets, keywordUpdates, KEYWORDS_VERSION };
   if (typeof module !== "undefined") module.exports = api;
   else root.Defaults = api;
 })(this);

@@ -1,6 +1,6 @@
 // KhangJournal phone app: screens and storage glue.
 // The maths lives in money.js, quick-entry parsing in parse.js, the backup format in merge.js.
-const VERSION = "0.6.5";
+const VERSION = "0.6.6";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -2471,6 +2471,11 @@ document.addEventListener("input", (ev) => {
     const upd = Defaults.keywordUpdates(S.categories, nowIso());
     if (upd.length) await save("categories", upd);
     await DB.setMeta("keywords_version", Defaults.KEYWORDS_VERSION);
+  }
+  if (((await DB.getMeta("tags_version")) || 1) < Defaults.TAGS_VERSION) {
+    const upd = S.settings?.moodTags && Defaults.tagUpdates(S.settings.moodTags);
+    if (upd) await saveSettings({ moodTags: upd });
+    await DB.setMeta("tags_version", Defaults.TAGS_VERSION);
   }
   S.lock = (await DB.getMeta("lock")) || null;
   S.backupPw = (await DB.getMeta("backup_pw")) || null;
